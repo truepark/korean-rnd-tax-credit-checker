@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 
 from rnd_tax_checker.rnd_or_kr import lookup_rnd_lab
 
@@ -52,6 +52,12 @@ async def search_rnd_lab_http(request: Request) -> JSONResponse:
     business_number = request.path_params["business_number"]
     result = await search_rnd_lab(business_number)
     return JSONResponse(result)
+
+
+@mcp.custom_route("/html-probe", methods=["GET"])
+async def html_probe(_: Request) -> HTMLResponse:
+    logger.info("RND HTML probe requested")
+    return HTMLResponse("<!doctype html><html lang='en'><head><meta charset='utf-8'><title>RND access probe</title></head><body><h1>RND HTML probe OK</h1><p>Static connectivity test; no research lookup performed.</p></body></html>", headers={"Cache-Control": "no-store"})
 
 
 if __name__ == "__main__":
