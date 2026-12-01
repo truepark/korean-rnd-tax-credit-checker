@@ -60,5 +60,57 @@ async def html_probe(_: Request) -> HTMLResponse:
     return HTMLResponse("<!doctype html><html lang='en'><head><meta charset='utf-8'><title>RND access probe</title></head><body><h1>RND HTML probe OK</h1><p>Static connectivity test; no research lookup performed.</p></body></html>", headers={"Cache-Control": "no-store"})
 
 
+
+@mcp.custom_route("/", methods=["GET"])
+async def dashboard(_: Request) -> HTMLResponse:
+    return HTMLResponse("""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RND 통합 조회</title><style>
+body{font:16px system-ui,sans-serif;background:#f4f6fa;color:#17243b;margin:0}main{max-width:1200px;margin:40px auto;padding:24px}section{background:white;padding:24px;border-radius:12px;margin:16px 0}textarea{box-sizing:border-box;width:100%;min-height:100px;padding:12px;font:inherit}button{background:#174b85;color:white;border:0;padding:12px 20px;border-radius:6px;margin:8px 8px 8px 0;cursor:pointer}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}th{background:#eaf0f7} .scroll{overflow:auto}small{color:#52647a}</style></head><body><main><h1>RND 통합 조회</h1><p>사업자등록번호로 기업부설연구소 및 최초 인정일을 확인합니다.</p><section><label for="numbers">사업자번호 (줄바꿈, 쉼표 또는 공백 구분, 최대 20개)</label><textarea id="numbers" placeholder="123-86-50786"></textarea><button id="run">KOITA 조회</button><button id="export" disabled>Excel 다운로드 (.xlsx)</button><p id="progress" role="status"></p><small>전문연구사업자, KOLAS, 기업정보는 아직 연계되지 않았습니다. 조회 실패는 미등록이 아닙니다.</small></section><section class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></section><p><a href="https://www.rnd.or.kr/user/infoservice/search5.do">KOITA 공식 조회</a> · 기관 인정 여부만으로 세액공제 적격성이 확정되지 않습니다.</p></main><script>
+const cols=['사업자번호','조회상태','등록건수','기업명','연구소명','규모','연구분야','구분','최초 인정일','회사주소','연구소주소','상세상태','오류','조회방식','조회시각','출처'];
+const byId=id=>document.getElementById(id);let rows=[];
+function cell(parent,tag,value){const el=document.createElement(tag);el.textContent=value??'';parent.appendChild(el);}
+cols.forEach(c=>cell(byId('head'),'th',c));
+function add(row){rows.push(row);const tr=document.createElement('tr');row.forEach(v=>cell(tr,'td',v));byId('rows').appendChild(tr);}
+byId('run').onclick=async()=>{const raw=byId('numbers').value.trim().split(/[\\s,;]+/).filter(Boolean);const nums=[...new Set(raw.map(x=>x.replace(/-/g,'')))];if(!nums.length||nums.length>20||nums.some(x=>!/^\\d{10}$/.test(x))){byId('progress').textContent='10자리 사업자번호를 최대 20개 입력하세요.';return;}rows=[];byId('rows').replaceChildren();byId('run').disabled=true;byId('export').disabled=true;try{for(const [i,n] of nums.entries()){byId('progress').textContent=(i+1)+' / '+nums.length+' 조회 중';try{const res=await fetch('/search-rnd-lab/'+n,{cache:'no-store',signal:AbortSignal.timeout(120000)});if(!res.ok)throw Error('HTTP '+res.status);const d=await res.json();const records=Array.isArray(d.records)?d.records:[];const confirmed=d.business_number===n&&d.status==='confirmed'&&records.length>0&&d.total_count===records.length;const zero=d.business_number===n&&d.status==='zero_results'&&d.total_count===0&&records.length===0;const status=confirmed?'공식 조회 확인':zero?'공식 검색 0건':'조회 실패/미확인';for(const r of confirmed?records:[{}])add([n,status,confirmed||zero?d.total_count:'',r.company_name,r.lab_name,r.scale,r.research_field,r.lab_type,r.detail_status==='confirmed'?r.first_recognition_date:'',r.company_address,r.lab_address,r.detail_status,d.error||(!confirmed&&!zero?'응답 검증 실패':''),d.lookup_method,new Date().toISOString(),d.source]);}catch(e){add([n,'조회 실패','','','','','','','','','','',String(e),'',new Date().toISOString(),'']);}}byId('progress').textContent='조회 완료: '+nums.length+'개 업체';}finally{byId('run').disabled=false;byId('export').disabled=!rows.length;}};
+byId('export').onclick=async()=>{try{const res=await fetch('/dashboard-export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify([cols,...rows])});if(!res.ok)throw Error('HTTP '+res.status);const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download='RND-results.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){byId('progress').textContent='Excel 다운로드 실패: '+e;}};
+</script></body></html>""", headers={"Cache-Control": "no-store"})
+
+
+@mcp.custom_route("/dashboard-export", methods=["POST"])
+async def dashboard_export(request: Request):
+    import io
+    import json
+    import zipfile
+    from xml.sax.saxutils import escape
+    from starlette.responses import Response
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 1000000:
+            return JSONResponse({"error": "export too large"}, status_code=413)
+    try:
+        rows = json.loads(body)
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 2001 or any(not isinstance(r, list) or len(r) != 16 for r in rows):
+            raise ValueError("invalid rows")
+        if any(v is not None and not isinstance(v, (str, int, float)) for r in rows for v in r):
+            raise ValueError("invalid cell")
+    except (ValueError, TypeError):
+        return JSONResponse({"error": "invalid export"}, status_code=400)
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg = "http://schemas.openxmlformats.org/package/2006/relationships"
+    def safe(v):
+        s = "" if v is None else str(v)
+        return escape("".join(c for c in s[:32767] if c in "\\t\\n\\r" or 32 <= ord(c) <= 55295 or 57344 <= ord(c) <= 65533 or 65536 <= ord(c) <= 1114111))
+    sheet = '<worksheet xmlns="'+ns+'"><sheetData>'+''.join('<row r="'+str(i)+'">'+''.join('<c r="'+chr(65+j)+str(i)+'" t="inlineStr"><is><t xml:space="preserve">'+safe(v)+'</t></is></c>' for j,v in enumerate(row))+'</row>' for i,row in enumerate(rows,1))+'</sheetData></worksheet>'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+        z.writestr("_rels/.rels", '<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", '<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="RND" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+        z.writestr("xl/worksheets/sheet1.xml", sheet)
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="RND-results.xlsx"', "Cache-Control": "no-store"})
+
+
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")
