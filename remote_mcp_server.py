@@ -195,7 +195,7 @@ def _rndia_fetch_sync(previous=None):
                     continue
             else:
                 raise ValueError("unknown CSV encoding")
-            if decoded.lstrip().startswith("<") or "\\x00" in decoded:
+            if decoded.lstrip().startswith("<") or "\x00" in decoded:
                 raise ValueError("not CSV")
             reader = csv.reader(io.StringIO(decoded))
             cols = [x.strip() for x in next(reader)]
@@ -245,5 +245,26 @@ async def rndia_diagnostic(_: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_rndia_diagnostic_sync), headers={"Cache-Control":"no-store"})
 
 
+def _rndia_startup_probe():
+    import json
+    try:
+        first = _rndia_diagnostic_sync()
+        second = _rndia_diagnostic_sync()
+        keys = ("status", "stage", "attachment", "columns", "row_count", "business_number_columns", "downloaded_epoch", "last_checked_epoch", "next_check_epoch", "refresh_failed", "stale", "error")
+        logger.info("RNDIA startup diagnostic: %s", json.dumps({k:first.get(k) for k in keys}, ensure_ascii=False))
+        logger.info("RNDIA cache probe: %s", json.dumps({"data_available":first.get("status")=="confirmed", "same_check":first.get("last_checked_epoch")==second.get("last_checked_epoch"), "same_download":first.get("downloaded_epoch")==second.get("downloaded_epoch")}))
+    except Exception:
+        logger.exception("RNDIA startup probe failed")
+
+
+@mcp.custom_route("/rndia-diagnostic-html", methods=["GET"])
+async def rndia_diagnostic_html(_: Request) -> HTMLResponse:
+    import json
+    from html import escape
+    result = await run_in_threadpool(_rndia_diagnostic_sync)
+    return HTMLResponse("<!doctype html><html lang='ko'><meta charset='utf-8'><title>RNDIA diagnostic</title><h1>RNDIA diagnostic</h1><pre>"+escape(json.dumps(result, ensure_ascii=False, indent=2))+"</pre></html>", headers={"Cache-Control":"no-store"})
+
+
 if __name__ == "__main__":
+    threading.Thread(target=_rndia_startup_probe, name="rndia-startup-probe", daemon=True).start()
     mcp.run(transport="streamable-http")
