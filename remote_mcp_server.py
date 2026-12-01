@@ -425,6 +425,21 @@ def _kolas_probe_sync():
         result["status"] = "partial_source_verified" if result["records"] and count else "schema_unverified"
         result["complete"] = False
         result["forms"] = [{"method":f.get("method","get"),"fields":[i.get("name") for i in f.select("input[name],select[name]") if i.get("type")!="password"]} for f in soup.select("form")]
+        if result["status"] == "partial_source_verified":
+            form = next((f for f in soup.select("form") if f.select_one('[name="pageNo"]')), None)
+            if form:
+                fields = {i["name"]:i.get("value","") for i in form.select('input[type="hidden"][name]')}
+                fields.update({"pageNo":"2","xlsDownloadYn":"N"})
+                second = requests.post(url, data=fields, headers={"User-Agent":"Mozilla/5.0","Referer":url}, cookies=response.cookies, timeout=20)
+                second.raise_for_status()
+                page = BeautifulSoup(second.content,"html.parser")
+                ids = []
+                for tr in page.select("tr"):
+                    cells = [td.get_text(" ",strip=True) for td in tr.find_all("td",recursive=False)]
+                    if cells and re.fullmatch(r"KT\\d+",cells[0]):
+                        ids.append(cells[0])
+                first_ids = {r["accreditation_number"] for r in result["records"]}
+                result["pagination_probe"] = {"page":2,"parsed_rows":len(ids),"overlap":len(first_ids.intersection(ids)),"distinct":bool(ids) and not first_ids.intersection(ids)}
         result["tax_eligibility"] = "requires_separate_review"
     except Exception as exc:
         result["error_type"] = type(exc).__name__
