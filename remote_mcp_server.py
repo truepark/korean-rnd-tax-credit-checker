@@ -259,7 +259,10 @@ def _rndia_db(action, snapshot=None, checked=0, error=None):
         logger.info("RNDIA DB saved: rows=%s", len(clean["records"]))
         return True
     except Exception as exc:
-        logger.warning("RNDIA DB %s failed: %s", action, type(exc).__name__)
+        message = str(exc).lower()
+        categories = {"dns": ("could not translate host", "name or service not known", "temporary failure in name resolution"), "authentication": ("password authentication failed", "authentication failed"), "network": ("timeout", "timed out", "network is unreachable", "connection refused"), "tls": ("ssl", "tls", "certificate"), "startup_options": ("unsupported startup parameter", "unsupported option", "invalid startup"), "database": ("database", "does not exist")}
+        category = next((k for k, patterns in categories.items() if any(p in message for p in patterns)), "other")
+        logger.warning("RNDIA DB %s failed: %s category=%s sqlstate=%s", action, type(exc).__name__, category, getattr(exc, "sqlstate", None))
         return None
 
 
