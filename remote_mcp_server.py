@@ -112,5 +112,138 @@ async def dashboard_export(request: Request):
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="RND-results.xlsx"', "Cache-Control": "no-store"})
 
 
+
+import threading
+import time
+
+_RNDIA_LOCK = threading.Lock()
+_RNDIA_CACHE = None
+_RNDIA_LAST_ATTEMPT = 0.0
+_RNDIA_LAST_ERROR = None
+_RNDIA_TTL = 7 * 86400
+
+
+def _rndia_fetch_sync(previous=None):
+    import csv
+    import io
+    import re
+    import requests
+    from bs4 import BeautifulSoup
+    from urllib.parse import quote, unquote
+    base = "https://www.rndia.or.kr"
+    page = base + "/info/publicData/list.do"
+    result = {"status": "error", "source": page, "stage": "list", "columns": [], "row_count": None, "business_number_columns": []}
+    try:
+        with requests.Session() as s:
+            s.headers.update({"User-Agent": "Mozilla/5.0", "Referer": page})
+            response = s.get(page, timeout=20)
+            response.raise_for_status()
+            soup = BeautifulSoup(response.text, "html.parser")
+            candidates = []
+            for a in soup.select("a.btn_data_down[onclick]"):
+                m = re.search(r"fn_popup\(['\"](\d+)['\"]\)", a.get("onclick", ""))
+                if m:
+                    candidates.append(m.group(1))
+            result["candidate_ids"] = list(dict.fromkeys(candidates))[:30]
+            result["stage"] = "detail"
+            # Inspect listed attachments; select newest dated matching CSV, not highest ID alone.
+            files = []
+            for idx in result["candidate_ids"][:10]:
+                d = s.post(base+"/info/publicData/detail_ajax.do", data={"idxno":idx}, headers={"X-Requested-With":"XMLHttpRequest","Origin":base}, timeout=15)
+                d.raise_for_status()
+                raw = unquote(unquote(d.text))
+                try:
+                    obj = d.json()
+                    import json
+                    raw = unquote(unquote(json.dumps(obj, ensure_ascii=False)))
+                except ValueError:
+                    pass
+                for name in re.findall(r"\d{6,8}_[^\x22\x27<>\\\r\n]{1,180}?\.csv", raw, re.I):
+                    if "전문연구사업자" in name and "신고기업" in name:
+                        files.append((name.split("_",1)[0], idx, name))
+            if not files:
+                result["selection"] = "known_attachment_fallback_not_latest_verified"
+                files = [("261103","1684","261103_전문연구사업자 신고기업 현황.csv")]
+            else:
+                result["selection"] = "newest_dated_attachment_among_inspected_list_entries"
+            date, idx, name = max(files)
+            result.update({"attachment":name,"idxno":idx,"filename_date":date,"stage":"download"})
+            if previous:
+                old = previous["metadata"]
+                if result["selection"].startswith("known_attachment"):
+                    raise ValueError("latest attachment discovery failed; retaining prior data")
+                if date < old["filename_date"]:
+                    raise ValueError("older attachment discovered; retaining prior data")
+                if (idx, name) == (old["idxno"], old["attachment"]):
+                    return {"status":"unchanged"}
+            with s.post(base+"/board/download.do", data={"attach":quote(name,safe=""),"idxno":idx,"section":"13"}, headers={"Origin":base}, timeout=40, stream=True) as d:
+                d.raise_for_status()
+                result["http_status"] = d.status_code
+                result["content_type"] = d.headers.get("Content-Type","")
+                data = bytearray()
+                for chunk in d.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data)>10000000:
+                        raise ValueError("download exceeds 10 MB")
+            result["bytes"] = len(data)
+            result["stage"] = "csv"
+            for enc in ("utf-8-sig","cp949","euc-kr"):
+                try:
+                    decoded = data.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            else:
+                raise ValueError("unknown CSV encoding")
+            if decoded.lstrip().startswith("<") or "\\x00" in decoded:
+                raise ValueError("not CSV")
+            reader = csv.reader(io.StringIO(decoded))
+            cols = [x.strip() for x in next(reader)]
+            if len(cols)<2 or not any("기업" in x or "업체" in x or "상호" in x or "신고" in x for x in cols):
+                raise ValueError("unrecognized CSV header")
+            count = 0
+            records = []
+            for row in reader:
+                if any(x.strip() for x in row):
+                    if len(row)!=len(cols):
+                        raise ValueError("CSV row width mismatch")
+                    count += 1
+                    records.append(row)
+            if not count:
+                raise ValueError("empty CSV")
+            result.update({"status":"confirmed","stage":"complete","encoding":enc,"columns":cols,"row_count":count,"business_number_columns":[x for x in cols if "사업자번호" in re.sub(r"\s","",x) or "사업자등록번호" in re.sub(r"\s","",x)]})
+        return {"status":"confirmed","metadata":result,"records":records}
+    except Exception as exc:
+        result["error"] = type(exc).__name__ + ": " + str(exc)[:300]
+    return result
+
+
+def _rndia_diagnostic_sync():
+    global _RNDIA_CACHE, _RNDIA_LAST_ATTEMPT, _RNDIA_LAST_ERROR
+    with _RNDIA_LOCK:
+        now = time.time()
+        # Failed refreshes retry after one hour, successful checks after seven days.
+        interval = 3600 if _RNDIA_LAST_ERROR else _RNDIA_TTL
+        if not _RNDIA_LAST_ATTEMPT or now - _RNDIA_LAST_ATTEMPT >= interval:
+            fresh = _rndia_fetch_sync(_RNDIA_CACHE)
+            _RNDIA_LAST_ATTEMPT = time.time()
+            if fresh["status"] == "confirmed":
+                _RNDIA_CACHE = fresh
+                _RNDIA_CACHE["downloaded_at"] = _RNDIA_LAST_ATTEMPT
+                _RNDIA_LAST_ERROR = None
+            elif fresh["status"] == "unchanged":
+                _RNDIA_LAST_ERROR = None
+            else:
+                _RNDIA_LAST_ERROR = fresh
+        result = dict(_RNDIA_CACHE["metadata"]) if _RNDIA_CACHE else dict(_RNDIA_LAST_ERROR or {"status":"error"})
+        result.update({"refresh_interval_days":7,"storage":"process_memory","last_checked_epoch":_RNDIA_LAST_ATTEMPT,"next_check_epoch":_RNDIA_LAST_ATTEMPT+(3600 if _RNDIA_LAST_ERROR else _RNDIA_TTL),"downloaded_epoch":_RNDIA_CACHE["downloaded_at"] if _RNDIA_CACHE else None,"refresh_failed":bool(_RNDIA_LAST_ERROR),"refresh_error":_RNDIA_LAST_ERROR,"stale":bool(_RNDIA_LAST_ERROR) or result.get("selection","").startswith("known_attachment")})
+        return result
+
+
+@mcp.custom_route("/rndia-diagnostic", methods=["GET"])
+async def rndia_diagnostic(_: Request) -> JSONResponse:
+    return JSONResponse(await run_in_threadpool(_rndia_diagnostic_sync), headers={"Cache-Control":"no-store"})
+
+
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")
