@@ -245,11 +245,95 @@ async def rndia_diagnostic(_: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_rndia_diagnostic_sync), headers={"Cache-Control":"no-store"})
 
 
+
+def _rndia_number(value):
+    import re
+    n = re.sub(r"[\s-]", "", str(value))
+    return n if re.fullmatch(r"[0-9]{10}", n) else None
+
+
+def _rndia_date(value):
+    from datetime import date, datetime
+    for fmt in ("%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d", "%Y%m%d"):
+        try:
+            return datetime.strptime(str(value).strip(), fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _rndia_match_snapshot(snapshot, number, day):
+    cols = snapshot["metadata"]["columns"]
+    required = {"사업자등록번호", "업체명", "승인일자", "만료일자"}
+    if not required.issubset(cols) or len(set(cols)) != len(cols):
+        return {"status":"schema_error","records":[]}
+    records = []
+    invalid = 0
+    for row in snapshot["records"]:
+        item = dict(zip(cols, row))
+        n = _rndia_number(item["사업자등록번호"])
+        if n is None:
+            invalid += 1
+        if n != number:
+            continue
+        start, end = _rndia_date(item["승인일자"]), _rndia_date(item["만료일자"])
+        period = "unknown" if not start or not end or start > end else "within_period" if start <= day <= end else "outside_period"
+        records.append({"company_name":item["업체명"],"registration_type":item.get("구분"),"industry_1":item.get("신고업종1"),"industry_2":item.get("신고업종2"),"registration_number":item.get("신고번호"),"approval_date":item["승인일자"],"expiry_date":item["만료일자"],"period_status":period})
+    return {"status":"matched" if records else "no_match_in_snapshot","records":records,"invalid_number_rows":invalid}
+
+
+def _search_rndia_sync(business_number, transaction_date=None):
+    from datetime import datetime, timedelta, timezone
+    number = _rndia_number(business_number)
+    day = _rndia_date(transaction_date) if transaction_date is not None else datetime.now(timezone(timedelta(hours=9))).date()
+    if not number or not day:
+        return {"status":"invalid_input","records":[]}
+    meta = _rndia_diagnostic_sync()
+    with _RNDIA_LOCK:
+        snapshot = _RNDIA_CACHE
+        result = _rndia_match_snapshot(snapshot, number, day) if snapshot else {"status":"source_unavailable","records":[]}
+    result.update({"business_number":number,"transaction_date":day.isoformat(),"source":meta.get("source"),"attachment":meta.get("attachment"),"stale":meta.get("stale"),"source_error":meta.get("refresh_error"),"snapshot_date":meta.get("filename_date"),"tax_eligibility":"requires_separate_review"})
+    return result
+
+
+@mcp.tool()
+async def search_rndia(business_number: str, transaction_date: str | None = None) -> dict:
+    """Match RNDIA snapshot by business number; date interval is evidence, not tax eligibility."""
+    return await run_in_threadpool(_search_rndia_sync, business_number, transaction_date)
+
+
+@mcp.custom_route("/search-rndia/{business_number}", methods=["GET"])
+async def search_rndia_http(request: Request) -> JSONResponse:
+    return JSONResponse(await search_rndia(request.path_params["business_number"], request.query_params.get("transaction_date")), headers={"Cache-Control":"no-store"})
+
+
+@mcp.tool()
+async def search_rnd_institutions(business_number: str, transaction_date: str | None = None) -> dict:
+    """Return separate KOITA and RNDIA evidence; no automatic tax eligibility conclusion."""
+    import asyncio
+    koita, rndia = await asyncio.gather(search_rnd_lab(business_number), search_rndia(business_number, transaction_date))
+    return {"koita":koita,"rndia":rndia,"tax_eligibility":"requires_separate_review"}
+
+
+@mcp.custom_route("/search-rnd-institutions/{business_number}", methods=["GET"])
+async def search_rnd_institutions_http(request: Request) -> JSONResponse:
+    return JSONResponse(await search_rnd_institutions(request.path_params["business_number"], request.query_params.get("transaction_date")), headers={"Cache-Control":"no-store"})
+
+
 def _rndia_startup_probe():
     import json
     try:
         first = _rndia_diagnostic_sync()
         second = _rndia_diagnostic_sync()
+        if _RNDIA_CACHE:
+            from datetime import date
+            cols = _RNDIA_CACHE["metadata"]["columns"]
+            if "사업자등록번호" in cols:
+                pos = cols.index("사업자등록번호")
+                nums = [_rndia_number(row[pos]) for row in _RNDIA_CACHE["records"]]
+                valid = [n for n in nums if n]
+                sample = _rndia_match_snapshot(_RNDIA_CACHE, valid[0], date.today()) if valid else {}
+                logger.info("RNDIA match probe: valid_rows=%s invalid_rows=%s unique_numbers=%s sample_match=%s", len(valid), len(nums)-len(valid), len(set(valid)), sample.get("status"))
         keys = ("status", "stage", "attachment", "columns", "row_count", "business_number_columns", "downloaded_epoch", "last_checked_epoch", "next_check_epoch", "refresh_failed", "stale", "error")
         logger.info("RNDIA startup diagnostic: %s", json.dumps({k:first.get(k) for k in keys}, ensure_ascii=False))
         logger.info("RNDIA cache probe: %s", json.dumps({"data_available":first.get("status")=="confirmed", "same_check":first.get("last_checked_epoch")==second.get("last_checked_epoch"), "same_download":first.get("downloaded_epoch")==second.get("downloaded_epoch")}))
