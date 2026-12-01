@@ -236,9 +236,43 @@ def _rndia_fetch_sync(previous=None):
     return result
 
 
+def _rndia_db(action, snapshot=None, checked=0, error=None):
+    url = os.getenv("RNDIA_DATABASE_URL")
+    if not url:
+        return None
+    try:
+        import psycopg
+        from psycopg.types.json import Jsonb
+        with psycopg.connect(url, connect_timeout=10, options="-c statement_timeout=10000") as conn:
+            with conn.cursor() as cur:
+                if action == "load":
+                    cur.execute("SELECT snapshot,last_checked,refresh_error FROM rndia_cache WHERE cache_key=%s", ("current",))
+                    row = cur.fetchone()
+                    if row:
+                        logger.info("RNDIA DB restore: rows=%s", len(row[0]["records"]))
+                    return row
+                cols = snapshot["metadata"]["columns"]
+                keep = [i for i,c in enumerate(cols) if c in {"구분","사업자등록번호","업체명","신고업종1","신고업종2","신고번호","승인일자","만료일자"}]
+                clean = {"status":"confirmed","metadata":dict(snapshot["metadata"]),"records":[[r[i] for i in keep] for r in snapshot["records"]],"downloaded_at":snapshot["downloaded_at"]}
+                clean["metadata"]["columns"] = [cols[i] for i in keep]
+                cur.execute("INSERT INTO rndia_cache(cache_key,snapshot,last_checked,refresh_error) VALUES (%s,%s,%s,%s) ON CONFLICT(cache_key) DO UPDATE SET snapshot=EXCLUDED.snapshot,last_checked=EXCLUDED.last_checked,refresh_error=EXCLUDED.refresh_error,updated_at=now() WHERE rndia_cache.last_checked <= EXCLUDED.last_checked", ("current",Jsonb(clean),checked,Jsonb(error) if error else None))
+        logger.info("RNDIA DB saved: rows=%s", len(clean["records"]))
+        return True
+    except Exception as exc:
+        logger.warning("RNDIA DB %s failed: %s", action, type(exc).__name__)
+        return None
+
+
+_RNDIA_DB_OK = False
+
 def _rndia_diagnostic_sync():
-    global _RNDIA_CACHE, _RNDIA_LAST_ATTEMPT, _RNDIA_LAST_ERROR
+    global _RNDIA_CACHE, _RNDIA_LAST_ATTEMPT, _RNDIA_LAST_ERROR, _RNDIA_DB_OK
     with _RNDIA_LOCK:
+        if not _RNDIA_LAST_ATTEMPT:
+            stored = _rndia_db('load')
+            if stored:
+                _RNDIA_CACHE, _RNDIA_LAST_ATTEMPT, _RNDIA_LAST_ERROR = stored
+                _RNDIA_DB_OK = True
         now = time.time()
         # Failed refreshes retry after one hour, successful checks after seven days.
         interval = 3600 if _RNDIA_LAST_ERROR else _RNDIA_TTL
@@ -253,8 +287,10 @@ def _rndia_diagnostic_sync():
                 _RNDIA_LAST_ERROR = None
             else:
                 _RNDIA_LAST_ERROR = fresh
+            if _RNDIA_CACHE:
+                _RNDIA_DB_OK = bool(_rndia_db('save', _RNDIA_CACHE, _RNDIA_LAST_ATTEMPT, _RNDIA_LAST_ERROR))
         result = dict(_RNDIA_CACHE["metadata"]) if _RNDIA_CACHE else dict(_RNDIA_LAST_ERROR or {"status":"error"})
-        result.update({"refresh_interval_days":7,"storage":"process_memory","last_checked_epoch":_RNDIA_LAST_ATTEMPT,"next_check_epoch":_RNDIA_LAST_ATTEMPT+(3600 if _RNDIA_LAST_ERROR else _RNDIA_TTL),"downloaded_epoch":_RNDIA_CACHE["downloaded_at"] if _RNDIA_CACHE else None,"refresh_failed":bool(_RNDIA_LAST_ERROR),"refresh_error":_RNDIA_LAST_ERROR,"stale":bool(_RNDIA_LAST_ERROR) or result.get("selection","").startswith("known_attachment")})
+        result.update({"refresh_interval_days":7,"storage":"neon_postgres" if _RNDIA_DB_OK else "process_memory","last_checked_epoch":_RNDIA_LAST_ATTEMPT,"next_check_epoch":_RNDIA_LAST_ATTEMPT+(3600 if _RNDIA_LAST_ERROR else _RNDIA_TTL),"downloaded_epoch":_RNDIA_CACHE["downloaded_at"] if _RNDIA_CACHE else None,"refresh_failed":bool(_RNDIA_LAST_ERROR),"refresh_error":_RNDIA_LAST_ERROR,"stale":bool(_RNDIA_LAST_ERROR) or result.get("selection","").startswith("known_attachment")})
         return result
 
 
