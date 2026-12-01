@@ -113,7 +113,17 @@ async def dashboard_export(request: Request):
 
 
 
-def _rndia_diagnostic_sync():
+import threading
+import time
+
+_RNDIA_LOCK = threading.Lock()
+_RNDIA_CACHE = None
+_RNDIA_LAST_ATTEMPT = 0.0
+_RNDIA_LAST_ERROR = None
+_RNDIA_TTL = 7 * 86400
+
+
+def _rndia_fetch_sync(previous=None):
     import csv
     import io
     import re
@@ -158,6 +168,14 @@ def _rndia_diagnostic_sync():
                 result["selection"] = "newest_dated_attachment_among_inspected_list_entries"
             date, idx, name = max(files)
             result.update({"attachment":name,"idxno":idx,"filename_date":date,"stage":"download"})
+            if previous:
+                old = previous["metadata"]
+                if result["selection"].startswith("known_attachment"):
+                    raise ValueError("latest attachment discovery failed; retaining prior data")
+                if date < old["filename_date"]:
+                    raise ValueError("older attachment discovered; retaining prior data")
+                if (idx, name) == (old["idxno"], old["attachment"]):
+                    return {"status":"unchanged"}
             with s.post(base+"/board/download.do", data={"attach":quote(name,safe=""),"idxno":idx,"section":"13"}, headers={"Origin":base}, timeout=40, stream=True) as d:
                 d.raise_for_status()
                 result["http_status"] = d.status_code
@@ -184,17 +202,42 @@ def _rndia_diagnostic_sync():
             if len(cols)<2 or not any("기업" in x or "업체" in x or "상호" in x or "신고" in x for x in cols):
                 raise ValueError("unrecognized CSV header")
             count = 0
+            records = []
             for row in reader:
                 if any(x.strip() for x in row):
                     if len(row)!=len(cols):
                         raise ValueError("CSV row width mismatch")
                     count += 1
+                    records.append(row)
             if not count:
                 raise ValueError("empty CSV")
             result.update({"status":"confirmed","stage":"complete","encoding":enc,"columns":cols,"row_count":count,"business_number_columns":[x for x in cols if "사업자번호" in re.sub(r"\s","",x) or "사업자등록번호" in re.sub(r"\s","",x)]})
+        return {"status":"confirmed","metadata":result,"records":records}
     except Exception as exc:
         result["error"] = type(exc).__name__ + ": " + str(exc)[:300]
     return result
+
+
+def _rndia_diagnostic_sync():
+    global _RNDIA_CACHE, _RNDIA_LAST_ATTEMPT, _RNDIA_LAST_ERROR
+    with _RNDIA_LOCK:
+        now = time.time()
+        # Failed refreshes retry after one hour, successful checks after seven days.
+        interval = 3600 if _RNDIA_LAST_ERROR else _RNDIA_TTL
+        if not _RNDIA_LAST_ATTEMPT or now - _RNDIA_LAST_ATTEMPT >= interval:
+            fresh = _rndia_fetch_sync(_RNDIA_CACHE)
+            _RNDIA_LAST_ATTEMPT = time.time()
+            if fresh["status"] == "confirmed":
+                _RNDIA_CACHE = fresh
+                _RNDIA_CACHE["downloaded_at"] = _RNDIA_LAST_ATTEMPT
+                _RNDIA_LAST_ERROR = None
+            elif fresh["status"] == "unchanged":
+                _RNDIA_LAST_ERROR = None
+            else:
+                _RNDIA_LAST_ERROR = fresh
+        result = dict(_RNDIA_CACHE["metadata"]) if _RNDIA_CACHE else dict(_RNDIA_LAST_ERROR or {"status":"error"})
+        result.update({"refresh_interval_days":7,"storage":"process_memory","last_checked_epoch":_RNDIA_LAST_ATTEMPT,"next_check_epoch":_RNDIA_LAST_ATTEMPT+(3600 if _RNDIA_LAST_ERROR else _RNDIA_TTL),"downloaded_epoch":_RNDIA_CACHE["downloaded_at"] if _RNDIA_CACHE else None,"refresh_failed":bool(_RNDIA_LAST_ERROR),"refresh_error":_RNDIA_LAST_ERROR,"stale":bool(_RNDIA_LAST_ERROR) or result.get("selection","").startswith("known_attachment")})
+        return result
 
 
 @mcp.custom_route("/rndia-diagnostic", methods=["GET"])
