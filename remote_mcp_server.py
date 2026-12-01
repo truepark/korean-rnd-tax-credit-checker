@@ -406,6 +406,43 @@ async def rndia_diagnostic_html(_: Request) -> HTMLResponse:
     return HTMLResponse("<!doctype html><html lang='ko'><meta charset='utf-8'><title>RNDIA diagnostic</title><h1>RNDIA diagnostic</h1><pre>"+escape(json.dumps(result, ensure_ascii=False, indent=2))+"</pre></html>", headers={"Cache-Control":"no-store"})
 
 
+def _kolas_probe_sync():
+    import re
+    import requests
+    from bs4 import BeautifulSoup
+    url = "https://www.knab.go.kr/usr/inf/srh/InfoTestInsttSearchList.do"
+    result = {"source":url,"status":"source_unavailable","records":[],"identity_verified":False}
+    try:
+        response = requests.get(url, headers={"User-Agent":"Mozilla/5.0"}, timeout=20)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.content, "html.parser")
+        count = re.search(r"검색결과\s*:\s*([\d,]+)\s*건", soup.get_text(" ", strip=True))
+        result["reported_count"] = int(count.group(1).replace(",","")) if count else None
+        for tr in soup.select("tr"):
+            cells = [td.get_text(" ", strip=True) for td in tr.find_all("td", recursive=False)]
+            if len(cells)>=4 and re.fullmatch(r"KT\d+", cells[0]):
+                result["records"].append({"accreditation_number":cells[0],"organization_name":cells[1],"period":cells[2],"region":cells[3]})
+        result["status"] = "partial_source_verified" if result["records"] and count else "schema_unverified"
+        result["complete"] = False
+        result["forms"] = [{"method":f.get("method","get"),"fields":[i.get("name") for i in f.select("input[name],select[name]") if i.get("type")!="password"]} for f in soup.select("form")]
+        result["tax_eligibility"] = "requires_separate_review"
+    except Exception as exc:
+        result["error_type"] = type(exc).__name__
+    return result
+
+
+@mcp.custom_route("/kolas-diagnostic", methods=["GET"])
+async def kolas_diagnostic(_: Request) -> JSONResponse:
+    return JSONResponse(await run_in_threadpool(_kolas_probe_sync), headers={"Cache-Control":"no-store"})
+
+
+def _kolas_startup_probe():
+    import json
+    result = _kolas_probe_sync()
+    logger.info("KOLAS source probe: %s", json.dumps({k:v for k,v in result.items() if k!="records"} | {"parsed_rows":len(result["records"])}, ensure_ascii=False))
+
+
 if __name__ == "__main__":
+    threading.Thread(target=_kolas_startup_probe, name="kolas-startup-probe", daemon=True).start()
     threading.Thread(target=_rndia_startup_probe, name="rndia-startup-probe", daemon=True).start()
     mcp.run(transport="streamable-http")
