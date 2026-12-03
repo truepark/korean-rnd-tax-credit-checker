@@ -436,10 +436,10 @@ def _kolas_probe_sync():
                 ids = []
                 for tr in page.select("tr"):
                     cells = [td.get_text(" ",strip=True) for td in tr.find_all("td",recursive=False)]
-                    if cells and re.fullmatch(r"KT\\d+",cells[0]):
+                    if cells and re.fullmatch(r"KT\d+",cells[0]):
                         ids.append(cells[0])
                 first_ids = {r["accreditation_number"] for r in result["records"]}
-                result["pagination_probe"] = {"page":2,"parsed_rows":len(ids),"overlap":len(first_ids.intersection(ids)),"distinct":bool(ids) and not first_ids.intersection(ids)}
+                result["pagination_probe"] = {"page":2,"http_status":second.status_code,"table_rows":len(page.select("tr")),"parsed_rows":len(ids),"overlap":len(first_ids.intersection(ids)),"distinct":bool(ids) and not first_ids.intersection(ids)}
         result["tax_eligibility"] = "requires_separate_review"
     except Exception as exc:
         result["error_type"] = type(exc).__name__
