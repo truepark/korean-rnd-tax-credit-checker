@@ -164,3 +164,89 @@ def test_rndia_seven_day_cache(monkeypatch):
     clock.return_value += 1
     server._rndia_diagnostic_sync()
     assert source.call_count == 2
+
+
+def test_lookup_uses_only_official_number_for_verification(postgres, monkeypatch):
+    from datetime import date
+
+    batch = collect(response(1, 3, [1, 2, 3]))
+    batch["records"][0]["business_registration_no"] = "0012345678"
+    batch["records"][2]["normalized_name"] = batch["records"][1]["normalized_name"]
+    monkeypatch.setattr(kolas, "collect", lambda: batch)
+    kolas.refresh()
+
+    day = date(2030, 1, 1)
+    verified = kolas.lookup("0012345678", day, ["기관 2"])
+    assert verified["identity_status"] == "verified"
+    assert verified["identity_verified"]
+    assert verified["accreditation_status"] == "expired"
+    assert verified["tax_eligibility"] == "requires_separate_review"
+
+    no_number = kolas.lookup("0012345679", day)
+    assert no_number["identity_status"] == "insufficient_data"
+    assert not no_number["records"]
+    # A known conflicting number rules out a name-only candidate.
+    assert kolas.lookup("0012345679", day, ["기관 1"])["identity_status"] == "insufficient_data"
+
+    ambiguous = kolas.lookup("0012345679", day, ["기관 2"])
+    assert ambiguous["identity_status"] == "ambiguous"
+    assert not ambiguous["identity_verified"]
+
+    with postgres() as conn:
+        conn.execute("UPDATE kolas_institutions SET normalized_name='other' WHERE institution_name='기관 3'")
+    candidate = kolas.lookup("0012345679", day, [" 기관  2 "])
+    assert candidate["identity_status"] == "candidate_match"
+    assert not candidate["identity_verified"]
+    with postgres() as conn:
+        conn.execute("UPDATE kolas_institutions SET business_registration_no='0012345680' WHERE business_registration_no IS NULL")
+    assert kolas.lookup("0012345679", day)["identity_status"] == "not_found"
+
+
+def test_lookup_without_source(monkeypatch):
+    import remote_mcp_server as server
+
+    monkeypatch.delenv("RNDIA_DATABASE_URL", raising=False)
+    result = server._search_kolas_sync("001-23-45678", "2026-12-07")
+    assert result["business_registration_no"] == "0012345678"
+    assert result["identity_status"] == "source_unavailable"
+    assert not result["identity_verified"]
+    assert server._search_kolas_sync("00123abc5678")["source_status"] == "invalid_input"
+
+
+def test_integrated_http_and_excel(monkeypatch):
+    import io
+    import zipfile
+    import xml.etree.ElementTree as ET
+    from unittest.mock import AsyncMock
+
+    from starlette.testclient import TestClient
+    import remote_mcp_server as server
+
+    number = "0012345678"
+    koita = {"business_number": number, "status": "confirmed", "total_count": 1,
+             "records": [{"company_name": "KOITA 기관"}]}
+    rndia = {"business_number": number, "status": "matched", "records": [{"company_name": "RNDIA 기관"}]}
+    kolas_result = {"source_status": "available", "identity_status": "candidate_match",
+                    "identity_verified": False, "records": []}
+    monkeypatch.setattr(server, "search_rnd_lab", AsyncMock(return_value=koita))
+    monkeypatch.setattr(server, "search_rndia", AsyncMock(return_value=rndia))
+    lookup = Mock(return_value=kolas_result)
+    monkeypatch.setattr(kolas, "lookup", lookup)
+    with TestClient(server.mcp.streamable_http_app()) as client:
+        result = client.get(f"/search-rnd-institutions/{number}").json()
+        assert result["koita"] == koita
+        assert result["rndia"] == rndia
+        assert result["kolas"] == kolas_result
+        assert lookup.call_args.args[2] == ["KOITA 기관", "RNDIA 기관"]
+        assert client.get(f"/search-kolas/{number}?institution_name=Example").json() == kolas_result
+        assert lookup.call_args.args[2] == ("Example",)
+        assert "KOLAS 갱신일" in client.get("/integrated").text
+        for width, last_column in [(16, "P"), (26, "Z"), (32, "AF")]:
+            xlsx = client.post("/dashboard-export", json=[[number] + ["test"] * (width - 1)])
+            assert xlsx.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(xlsx.content)) as book:
+                sheet = ET.fromstring(book.read("xl/worksheets/sheet1.xml"))
+                cells = sheet.findall(".//{*}c")
+                assert cells[0].attrib == {"r": "A1", "t": "inlineStr"}
+                assert cells[0].find(".//{*}t").text == number
+                assert cells[-1].attrib["r"] == last_column + "1"

@@ -65,7 +65,7 @@ async def html_probe(_: Request) -> HTMLResponse:
 @mcp.custom_route("/", methods=["GET"])
 async def dashboard(_: Request) -> HTMLResponse:
     return HTMLResponse("""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RND 통합 조회</title><style>
-body{font:16px system-ui,sans-serif;background:#f4f6fa;color:#17243b;margin:0}main{max-width:1200px;margin:40px auto;padding:24px}section{background:white;padding:24px;border-radius:12px;margin:16px 0}textarea{box-sizing:border-box;width:100%;min-height:100px;padding:12px;font:inherit}button{background:#174b85;color:white;border:0;padding:12px 20px;border-radius:6px;margin:8px 8px 8px 0;cursor:pointer}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}th{background:#eaf0f7} .scroll{overflow:auto}small{color:#52647a}</style></head><body><main><h1>RND 통합 조회</h1><p><a href="/integrated">KOITA·RNDIA 통합 조회 열기</a></p><p>사업자등록번호로 기업부설연구소 및 최초 인정일을 확인합니다.</p><section><label for="numbers">사업자번호 (줄바꿈, 쉼표 또는 공백 구분, 최대 20개)</label><textarea id="numbers" placeholder="123-86-50786"></textarea><button id="run">KOITA 조회</button><button id="export" disabled>Excel 다운로드 (.xlsx)</button><p id="progress" role="status"></p><small>전문연구사업자, KOLAS, 기업정보는 아직 연계되지 않았습니다. 조회 실패는 미등록이 아닙니다.</small></section><section class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></section><p><a href="https://www.rnd.or.kr/user/infoservice/search5.do">KOITA 공식 조회</a> · 기관 인정 여부만으로 세액공제 적격성이 확정되지 않습니다.</p></main><script>
+body{font:16px system-ui,sans-serif;background:#f4f6fa;color:#17243b;margin:0}main{max-width:1200px;margin:40px auto;padding:24px}section{background:white;padding:24px;border-radius:12px;margin:16px 0}textarea{box-sizing:border-box;width:100%;min-height:100px;padding:12px;font:inherit}button{background:#174b85;color:white;border:0;padding:12px 20px;border-radius:6px;margin:8px 8px 8px 0;cursor:pointer}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}th{background:#eaf0f7} .scroll{overflow:auto}small{color:#52647a}</style></head><body><main><h1>RND 통합 조회</h1><p><a href="/integrated">KOITA·RNDIA·KOLAS 통합 조회 열기</a></p><p>사업자등록번호로 기업부설연구소 및 최초 인정일을 확인합니다.</p><section><label for="numbers">사업자번호 (줄바꿈, 쉼표 또는 공백 구분, 최대 20개)</label><textarea id="numbers" placeholder="123-86-50786"></textarea><button id="run">KOITA 조회</button><button id="export" disabled>Excel 다운로드 (.xlsx)</button><p id="progress" role="status"></p><small>전문연구사업자 및 KOLAS는 통합 조회에서 확인할 수 있습니다. 조회 실패는 미등록이 아닙니다.</small></section><section class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></section><p><a href="https://www.rnd.or.kr/user/infoservice/search5.do">KOITA 공식 조회</a> · 기관 인정 여부만으로 세액공제 적격성이 확정되지 않습니다.</p></main><script>
 const cols=['사업자번호','조회상태','등록건수','기업명','연구소명','규모','연구분야','구분','최초 인정일','회사주소','연구소주소','상세상태','오류','조회방식','조회시각','출처'];
 const byId=id=>document.getElementById(id);let rows=[];
 function cell(parent,tag,value){const el=document.createElement(tag);el.textContent=value??'';parent.appendChild(el);}
@@ -79,15 +79,32 @@ byId('export').onclick=async()=>{try{const res=await fetch('/dashboard-export',{
 @mcp.custom_route("/integrated", methods=["GET"])
 async def integrated_dashboard(_: Request) -> HTMLResponse:
     return HTMLResponse("""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RND 통합 조회</title><style>
-body{font:16px system-ui,sans-serif;background:#f4f6fa;color:#17243b;margin:0}main{max-width:1200px;margin:40px auto;padding:24px}section{background:white;padding:24px;border-radius:12px;margin:16px 0}textarea{box-sizing:border-box;width:100%;min-height:100px;padding:12px;font:inherit}button{background:#174b85;color:white;border:0;padding:12px 20px;border-radius:6px;margin:8px 8px 8px 0;cursor:pointer}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}th{background:#eaf0f7} .scroll{overflow:auto}small{color:#52647a}</style></head><body><main><h1>RND 통합 조회</h1><p>사업자등록번호로 KOITA 및 RNDIA 신고정보를 확인합니다.</p><section><label for="numbers">사업자번호 (줄바꿈, 쉼표 또는 공백 구분, 최대 20개)</label><textarea id="numbers" placeholder="123-86-50786"></textarea><label for="day">거래 기준일 (미입력 시 한국시간 오늘)</label><input id="day" type="date"><button id="run">통합 조회</button><button id="export" disabled>Excel 다운로드 (.xlsx)</button><p id="progress" role="status"></p><small>KOLAS 및 KSIC는 아직 연계되지 않았습니다. RNDIA는 현재 공개자료 기준이며 과거 이력을 보장하지 않습니다. 조회 실패는 미등록이 아닙니다.</small></section><section class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></section><p><a href="https://www.rnd.or.kr/user/infoservice/search5.do">KOITA 공식 조회</a> · <a href="https://www.rndia.or.kr/info/publicData/list.do">RNDIA 공식 자료</a> · 기관 인정 여부만으로 세액공제 적격성이 확정되지 않습니다.</p></main><script>
-const cols=['사업자번호','출처기관','조회상태','기업명','연구소명','규모','연구분야','구분','최초 인정일','회사주소','연구소주소','상세상태','등록건수','신고업종1','신고업종2','신고번호','승인일자','만료일자','거래 기준일','기간판정','자료파일','자료상태','오류','조회시각','출처','세액공제 판단'];
+body{font:16px system-ui,sans-serif;background:#f4f6fa;color:#17243b;margin:0}main{max-width:1200px;margin:40px auto;padding:24px}section{background:white;padding:24px;border-radius:12px;margin:16px 0}textarea{box-sizing:border-box;width:100%;min-height:100px;padding:12px;font:inherit}button{background:#174b85;color:white;border:0;padding:12px 20px;border-radius:6px;margin:8px 8px 8px 0;cursor:pointer}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}th{background:#eaf0f7} .scroll{overflow:auto}small{color:#52647a}</style></head><body><main><h1>RND 통합 조회</h1><p>사업자등록번호로 KOITA·RNDIA·KOLAS 기관 정보를 확인합니다.</p><section><label for="numbers">사업자번호 (줄바꿈, 쉼표 또는 공백 구분, 최대 20개)</label><textarea id="numbers" placeholder="123-86-50786"></textarea><label for="day">거래 기준일 (미입력 시 한국시간 오늘)</label><input id="day" type="date"><button id="run">통합 조회</button><button id="export" disabled>Excel 다운로드 (.xlsx)</button><p id="progress" role="status"></p><small>현재 공개자료 기준입니다. KOLAS 기관명 일치는 후보로 표시합니다. 조회 실패는 미등록이 아닙니다.</small></section><section class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></section><p><a href="https://www.rnd.or.kr/user/infoservice/search5.do">KOITA 공식 조회</a> · <a href="https://www.rndia.or.kr/info/publicData/list.do">RNDIA 공식 자료</a> · <a href="https://www.knab.go.kr/usr/inf/srh/InfoTestInsttSearchList.do">KOLAS 공식 조회</a> · 기관 인정 여부만으로 세액공제 적격성이 확정되지 않습니다.</p></main><script>
+const cols=['사업자번호','출처기관','조회상태','기업명','연구소명','규모','연구분야','구분','최초 인정일','회사주소','연구소주소','상세상태','등록건수','신고업종1','신고업종2','신고번호','승인일자','만료일자','거래 기준일','기간판정','자료파일','자료상태','오류','조회시각','출처','세액공제 판단','KOLAS 동일성','KOLAS 인정번호','KOLAS 인정분야','KOLAS 유효 시작일','KOLAS 유효 종료일','KOLAS 갱신일'];
 const byId=id=>document.getElementById(id);let rows=[];
 function cell(parent,tag,value){const el=document.createElement(tag);el.textContent=value??'';parent.appendChild(el);}
 cols.forEach(c=>cell(byId('head'),'th',c));
 function add(values){const row=cols.map(c=>values[c]??'');rows.push(row);const tr=document.createElement('tr');row.forEach(v=>cell(tr,'td',v));byId('rows').appendChild(tr);}
 async function get(path){const res=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(120000)});if(!res.ok)throw Error('HTTP '+res.status);return await res.json();}
-byId('run').onclick=async()=>{const nums=[...new Set(byId('numbers').value.trim().split(/[\\s,;]+/).filter(Boolean).map(x=>x.replace(/-/g,'')))];if(!nums.length||nums.length>20||nums.some(x=>!/^\\d{10}$/.test(x))){byId('progress').textContent='10자리 사업자번호를 최대 20개 입력하세요.';return;}const day=byId('day').value;rows=[];byId('rows').replaceChildren();byId('run').disabled=true;byId('export').disabled=true;try{for(const [i,n] of nums.entries()){byId('progress').textContent=(i+1)+' / '+nums.length+' 조회 중';const base={'사업자번호':n,'조회시각':new Date().toISOString(),'세액공제 판단':'실제 연구용역 및 법령 요건 별도 검토'};try{const d=await get('/search-rnd-lab/'+n);const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='confirmed'&&rr.length>0&&d.total_count===rr.length;const zero=d.business_number===n&&d.status==='zero_results'&&d.total_count===0&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'KOITA','조회상태':ok?'공식 조회 확인':zero?'공식 검색 0건':'조회 실패/미확인','기업명':r.company_name,'연구소명':r.lab_name,'규모':r.scale,'연구분야':r.research_field,'구분':r.lab_type,'최초 인정일':r.detail_status==='confirmed'?r.first_recognition_date:'','회사주소':r.company_address,'연구소주소':r.lab_address,'상세상태':r.detail_status,'등록건수':ok||zero?d.total_count:'','오류':d.error||(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'KOITA','조회상태':'조회 실패','오류':String(e)});}
-try{const d=await get('/search-rndia/'+n+(day?'?transaction_date='+encodeURIComponent(day):''));const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='matched'&&rr.length>0;const zero=d.business_number===n&&d.status==='no_match_in_snapshot'&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'RNDIA','조회상태':ok?'신고정보 일치':zero?'공개자료 내 미확인':'조회 실패/미확인','기업명':r.company_name,'구분':r.registration_type,'신고업종1':r.industry_1,'신고업종2':r.industry_2,'신고번호':r.registration_number,'승인일자':r.approval_date,'만료일자':r.expiry_date,'거래 기준일':d.transaction_date,'기간판정':({within_period:'기록된 기간 내',outside_period:'기록된 기간 외',unknown:'판단 보류'})[r.period_status]||'','자료파일':d.attachment,'자료상태':d.stale===true?'갱신 확인 필요':d.stale===false?'갱신 오류 없음':'미확인','오류':d.source_error?JSON.stringify(d.source_error):(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'RNDIA','조회상태':'조회 실패','오류':String(e)});}}byId('progress').textContent='조회 완료: '+nums.length+'개 업체';}finally{byId('run').disabled=false;byId('export').disabled=!rows.length;}};
+byId('run').onclick=async()=>{const nums=[...new Set(byId('numbers').value.trim().split(/[\\s,;]+/).filter(Boolean).map(x=>x.replace(/-/g,'')))];if(!nums.length||nums.length>20||nums.some(x=>!/^\\d{10}$/.test(x))){byId('progress').textContent='10자리 사업자번호를 최대 20개 입력하세요.';return;}const day=byId('day').value;rows=[];byId('rows').replaceChildren();byId('run').disabled=true;byId('export').disabled=true;try{for(const [i,n] of nums.entries()){byId('progress').textContent=(i+1)+' / '+nums.length+' 조회 중';const base={'사업자번호':n,'조회시각':new Date().toISOString(),'세액공제 판단':'실제 연구용역 및 법령 요건 별도 검토'};let data;
+try{data=await get('/search-rnd-institutions/'+n+(day?'?transaction_date='+encodeURIComponent(day):''));}
+catch(e){for(const source of ['KOITA','RNDIA','KOLAS'])add({...base,'출처기관':source,'조회상태':'조회 실패','오류':String(e)});continue;}
+try{const d=data.koita;const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='confirmed'&&rr.length>0&&d.total_count===rr.length;const zero=d.business_number===n&&d.status==='zero_results'&&d.total_count===0&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'KOITA','조회상태':ok?'공식 조회 확인':zero?'공식 검색 0건':'조회 실패/미확인','기업명':r.company_name,'연구소명':r.lab_name,'규모':r.scale,'연구분야':r.research_field,'구분':r.lab_type,'최초 인정일':r.detail_status==='confirmed'?r.first_recognition_date:'','회사주소':r.company_address,'연구소주소':r.lab_address,'상세상태':r.detail_status,'등록건수':ok||zero?d.total_count:'','오류':d.error||(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'KOITA','조회상태':'조회 실패','오류':String(e)});}
+try{const d=data.rndia;const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='matched'&&rr.length>0;const zero=d.business_number===n&&d.status==='no_match_in_snapshot'&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'RNDIA','조회상태':ok?'신고정보 일치':zero?'공개자료 내 미확인':'조회 실패/미확인','기업명':r.company_name,'구분':r.registration_type,'신고업종1':r.industry_1,'신고업종2':r.industry_2,'신고번호':r.registration_number,'승인일자':r.approval_date,'만료일자':r.expiry_date,'거래 기준일':d.transaction_date,'기간판정':({within_period:'기록된 기간 내',outside_period:'기록된 기간 외',unknown:'판단 보류'})[r.period_status]||'','자료파일':d.attachment,'자료상태':d.stale===true?'갱신 확인 필요':d.stale===false?'갱신 오류 없음':'미확인','오류':d.source_error?JSON.stringify(d.source_error):(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'RNDIA','조회상태':'조회 실패','오류':String(e)});}
+const k=data.kolas;
+const sourceStatus={available:'공식 자료 확인',stale:'이전 공식 자료',source_unavailable:'조회 실패/자료 없음',invalid_input:'입력 오류'};
+const identityStatus={verified:'사업자번호 일치',candidate_match:'기관명 일치 후보',ambiguous:'복수 후보',not_found:'공식 자료 내 미확인',insufficient_data:'동일성 확인 정보 부족',source_unavailable:'자료 조회 실패'};
+const periodStatus={within_period:'기록된 기간 내',expired:'인정기간 만료',not_yet_valid:'인정기간 시작 전'};
+for(const r of k.records.length?k.records:[{}]){
+  add({...base,'출처기관':'KOLAS','조회상태':sourceStatus[k.source_status],
+    '기업명':r.institution_name,'회사주소':r.address||r.region,'거래 기준일':k.transaction_date,
+    '기간판정':periodStatus[r.accreditation_status]||'판단 보류','출처':r.source_url||k.source_url,
+    '자료상태':k.stale===true?'갱신 확인 필요':k.stale===false?'유효한 자료':'미확인',
+    'KOLAS 동일성':identityStatus[k.identity_status],'KOLAS 인정번호':r.accreditation_no,
+    'KOLAS 인정분야':r.accreditation_scope,'KOLAS 유효 시작일':r.valid_from,
+    'KOLAS 유효 종료일':r.valid_to,'KOLAS 갱신일':k.collected_at});
+}}
+byId('progress').textContent='조회 완료: '+nums.length+'개 업체';}finally{byId('run').disabled=false;byId('export').disabled=!rows.length;}};
 byId('export').onclick=async()=>{try{const res=await fetch('/dashboard-export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify([cols,...rows])});if(!res.ok)throw Error('HTTP '+res.status);const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download='RND-results.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){byId('progress').textContent='Excel 다운로드 실패: '+e;}};
 </script></body></html>""", headers={"Cache-Control": "no-store"})
 
@@ -106,7 +123,7 @@ async def dashboard_export(request: Request):
             return JSONResponse({"error": "export too large"}, status_code=413)
     try:
         rows = json.loads(body)
-        if not isinstance(rows, list) or not 1 <= len(rows) <= 2001 or any(not isinstance(r, list) or len(r) not in (16, 26) for r in rows):
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 2001 or any(not isinstance(r, list) or len(r) not in (16, 26, 32) for r in rows):
             raise ValueError("invalid rows")
         if any(len(r) != len(rows[0]) for r in rows):
             raise ValueError("inconsistent row width")
@@ -120,7 +137,14 @@ async def dashboard_export(request: Request):
     def safe(v):
         s = "" if v is None else str(v)
         return escape("".join(c for c in s[:32767] if c in "\\t\\n\\r" or 32 <= ord(c) <= 55295 or 57344 <= ord(c) <= 65533 or 65536 <= ord(c) <= 1114111))
-    sheet = '<worksheet xmlns="'+ns+'"><sheetData>'+''.join('<row r="'+str(i)+'">'+''.join('<c r="'+chr(65+j)+str(i)+'" t="inlineStr"><is><t xml:space="preserve">'+safe(v)+'</t></is></c>' for j,v in enumerate(row))+'</row>' for i,row in enumerate(rows,1))+'</sheetData></worksheet>'
+    def column_name(index):
+        name = ""
+        while index:
+            index, digit = divmod(index - 1, 26)
+            name = chr(65 + digit) + name
+        return name
+
+    sheet = '<worksheet xmlns="'+ns+'"><sheetData>'+''.join('<row r="'+str(i)+'">'+''.join('<c r="'+column_name(j+1)+str(i)+'" t="inlineStr"><is><t xml:space="preserve">'+safe(v)+'</t></is></c>' for j,v in enumerate(row))+'</row>' for i,row in enumerate(rows,1))+'</sheetData></worksheet>'
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
@@ -365,12 +389,50 @@ async def search_rndia_http(request: Request) -> JSONResponse:
     return JSONResponse(await search_rndia(request.path_params["business_number"], request.query_params.get("transaction_date")), headers={"Cache-Control":"no-store"})
 
 
+def _search_kolas_sync(business_number, transaction_date=None, names=()):
+    from datetime import datetime, timedelta, timezone
+
+    number = _rndia_number(business_number)
+    day = _rndia_date(transaction_date) if transaction_date is not None else datetime.now(timezone(timedelta(hours=9))).date()
+    if not number or not day:
+        return {"source_status": "invalid_input", "identity_status": "insufficient_data",
+                "identity_verified": False, "records": [], "source_url": kolas.SOURCE_URL,
+                "tax_eligibility": "requires_separate_review"}
+    return kolas.lookup(number, day, names)
+
+
+@mcp.tool()
+async def search_kolas(business_number: str, transaction_date: str | None = None,
+                       institution_name: str | None = None) -> dict:
+    """Check the official KOLAS snapshot. A name match is a candidate only."""
+    return await run_in_threadpool(_search_kolas_sync, business_number, transaction_date, (institution_name,))
+
+
+@mcp.custom_route("/search-kolas/{business_number}", methods=["GET"])
+async def search_kolas_http(request: Request) -> JSONResponse:
+    result = await search_kolas(request.path_params["business_number"],
+                                request.query_params.get("transaction_date"),
+                                request.query_params.get("institution_name"))
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @mcp.tool()
 async def search_rnd_institutions(business_number: str, transaction_date: str | None = None) -> dict:
-    """Return separate KOITA and RNDIA evidence; no automatic tax eligibility conclusion."""
+    """Return separate KOITA, RNDIA and KOLAS evidence for tax review."""
     import asyncio
+
     koita, rndia = await asyncio.gather(search_rnd_lab(business_number), search_rndia(business_number, transaction_date))
-    return {"koita":koita,"rndia":rndia,"tax_eligibility":"requires_separate_review"}
+    number = _rndia_number(business_number)
+    names = []
+    if number and koita.get("business_number") == number and koita.get("status") == "confirmed":
+        records = koita.get("records") or []
+        if koita.get("total_count") == len(records):
+            names.extend(record.get("company_name") for record in records)
+    if number and rndia.get("business_number") == number and rndia.get("status") == "matched":
+        names.extend(record.get("company_name") for record in rndia.get("records", []))
+    kolas_result = await run_in_threadpool(_search_kolas_sync, business_number, transaction_date, names)
+    return {"business_registration_no": number, "koita": koita, "rndia": rndia,
+            "kolas": kolas_result, "tax_eligibility": "requires_separate_review"}
 
 
 @mcp.custom_route("/search-rnd-institutions/{business_number}", methods=["GET"])
