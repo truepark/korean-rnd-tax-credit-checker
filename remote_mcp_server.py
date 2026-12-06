@@ -8,6 +8,7 @@ from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 
+from rnd_tax_checker import kolas
 from rnd_tax_checker.rnd_or_kr import lookup_rnd_lab
 
 logging.basicConfig(level=logging.INFO)
@@ -446,78 +447,17 @@ def _kolas_probe_sync():
     return result
 
 
-def _kolas_collect_sync():
-    """Bounded, read-only collection; never publish partial data as complete."""
-    import re
-    import time
-    import requests
-    from bs4 import BeautifulSoup
-    url = "https://www.knab.go.kr/usr/inf/srh/InfoTestInsttSearchList.do"
-    result = {"source": url, "complete": False, "identity_verified": False,
-              "tax_eligibility": "requires_separate_review", "pages_verified": 0}
-    records = {}
-    def parse(response):
-        response.raise_for_status()
-        soup = BeautifulSoup(response.content, "html.parser")
-        count = re.search(r"검색결과\s*:\s*([\d,]+)\s*건", soup.get_text(" ", strip=True))
-        rows = []
-        for tr in soup.select("tr"):
-            cells = [td.get_text(" ", strip=True) for td in tr.find_all("td", recursive=False)]
-            if len(cells) >= 4 and re.fullmatch(r"KT\d+", cells[0]):
-                rows.append(dict(zip(("accreditation_number", "organization_name", "period", "region"), cells[:4])))
-        return soup, int(count.group(1).replace(",", "")) if count else None, rows
-    try:
-        with requests.Session() as session:
-            session.headers.update({"User-Agent": "Mozilla/5.0", "Referer": url})
-            soup, total, rows = parse(session.get(url, timeout=20))
-            result["reported_count"] = total
-            if not total or total > 2000 or len(rows) != min(total, 10):
-                raise ValueError("unexpected first page")
-            form = next((f for f in soup.select("form") if f.select_one('[name="pageNo"]')), None)
-            if form is None:
-                raise ValueError("pagination form missing")
-            fields = {i["name"]: i.get("value", "") for i in form.select('input[type="hidden"][name]')}
-            pages = (total + 9) // 10
-            for page in range(1, pages + 1):
-                if page > 1:
-                    time.sleep(0.5)
-                    _, observed, rows = parse(session.post(url, data={**fields, "pageNo": str(page), "xlsDownloadYn": "N"}, timeout=20))
-                    if observed != total:
-                        raise ValueError("reported count changed or missing")
-                if len(rows) != min(10, total - (page - 1) * 10):
-                    raise ValueError("unexpected page size")
-                for row in rows:
-                    key = row["accreditation_number"]
-                    if key in records:
-                        raise ValueError("duplicate accreditation number")
-                    records[key] = row
-                result["pages_verified"] = page
-            _, final_count, final_rows = parse(session.get(url, timeout=20))
-            if final_count != total or final_rows != list(records.values())[:10]:
-                raise ValueError("source changed during collection")
-            result["complete"] = len(records) == total
-    except Exception as exc:
-        result["error_type"] = type(exc).__name__
-        if isinstance(exc, ValueError):
-            result["validation_error"] = str(exc)
-    result["collected_count"] = len(records)
-    return result
-
-
 @mcp.custom_route("/kolas-diagnostic", methods=["GET"])
 async def kolas_diagnostic(_: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_kolas_probe_sync), headers={"Cache-Control":"no-store"})
 
 
-def _kolas_startup_probe():
-    import json
-    result = _kolas_probe_sync()
-    logger.info("KOLAS source probe: %s", json.dumps({k:v for k,v in result.items() if k!="records"} | {"parsed_rows":len(result["records"])}, ensure_ascii=False))
-    if result.get("pagination_probe", {}).get("distinct"):
-        logger.info("KOLAS full collection: %s", json.dumps(_kolas_collect_sync(), ensure_ascii=False))
+@mcp.custom_route("/kolas-snapshot", methods=["GET"])
+async def kolas_snapshot(_: Request) -> JSONResponse:
+    return JSONResponse(await run_in_threadpool(kolas.snapshot_status), headers={"Cache-Control": "no-store"})
 
 
 if __name__ == "__main__":
-    threading.Thread(target=_kolas_startup_probe, name="kolas-startup-probe", daemon=True).start()
+    threading.Thread(target=kolas.refresh_forever, name="kolas-refresh", daemon=True).start()
     threading.Thread(target=_rndia_startup_probe, name="rndia-startup-probe", daemon=True).start()
     mcp.run(transport="streamable-http")
