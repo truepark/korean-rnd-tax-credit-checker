@@ -268,3 +268,71 @@ def snapshot_status():
 def refresh_forever():
     while True:
         time.sleep(max(1, refresh().total_seconds()))
+
+
+def lookup(number, day, names=()):
+    """Match official identifiers and keep name-based candidates separate."""
+    result = {
+        "business_registration_no": number, "transaction_date": day.isoformat(),
+        "source_url": SOURCE_URL, "source_status": "source_unavailable",
+        "identity_status": "source_unavailable", "identity_verified": False,
+        "accreditation_status": "unknown", "collected_at": None, "stale": None,
+        "records": [], "tax_eligibility": "requires_separate_review",
+    }
+    if not os.getenv("RNDIA_DATABASE_URL"):
+        return result
+    normalized = sorted({normalize_name(name) for name in names if name and name.strip()})
+    try:
+        with _connect() as conn:
+            snapshot = conn.execute("""
+                SELECT s.last_success_at, s.expires_at <= CURRENT_TIMESTAMP AS stale,
+                    EXISTS (
+                        SELECT 1 FROM kolas_institutions i
+                        WHERE i.run_id=s.active_run_id AND i.business_registration_no IS NULL
+                    ) AS incomplete_identifiers,
+                    COALESCE((
+                        SELECT jsonb_agg(to_jsonb(matches) ORDER BY accreditation_no, record_key)
+                        FROM (
+                            SELECT record_key, accreditation_no, institution_name,
+                                business_registration_no, accreditation_scope, valid_from, valid_to,
+                                region, address, source_url
+                            FROM kolas_institutions i
+                            WHERE i.run_id=s.active_run_id
+                              AND (i.business_registration_no=%s OR
+                                   (i.business_registration_no IS NULL AND i.normalized_name=ANY(%s)))
+                        ) matches
+                    ), '[]'::jsonb) AS records
+                FROM kolas_snapshot_state s WHERE s.active_run_id IS NOT NULL
+            """, (number, normalized)).fetchone()
+    except psycopg.Error:
+        return result
+    if not snapshot:
+        return result
+    matches = snapshot["records"]
+    exact = [r for r in matches if r["business_registration_no"] == number]
+    records = exact or matches
+    stale = snapshot["stale"]
+    if exact:
+        identity = "verified"
+    elif len(records) > 1:
+        identity = "ambiguous"
+    elif records:
+        identity = "candidate_match"
+    elif snapshot["incomplete_identifiers"] or stale:
+        identity = "insufficient_data"
+    else:
+        identity = "not_found"
+    for record in records:
+        start = date.fromisoformat(record["valid_from"])
+        end = date.fromisoformat(record["valid_to"])
+        record["accreditation_status"] = (
+            "expired" if day > end else "not_yet_valid" if day < start else "within_period"
+        )
+    statuses = {record["accreditation_status"] for record in records}
+    result.update(
+        source_status="stale" if stale else "available", identity_status=identity,
+        identity_verified=bool(exact), records=records,
+        accreditation_status=next(iter(statuses)) if len(statuses) == 1 else "mixed" if statuses else "unknown",
+        collected_at=snapshot["last_success_at"].isoformat(), stale=stale,
+    )
+    return result
