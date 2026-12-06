@@ -29,7 +29,8 @@ def response(page, total, ids):
 
 
 def collect(first, *rest):
-    with patch.object(kolas.requests, "Session") as session, patch.object(kolas.time, "sleep"):
+    with (patch.object(kolas.requests, "Session") as session, patch.object(kolas.time, "sleep"),
+          patch.object(kolas, "_collect_addresses", return_value="checked")):
         client = session.return_value.__enter__.return_value
         client.get.side_effect = [first, first]
         client.post.side_effect = rest
@@ -250,3 +251,27 @@ def test_integrated_http_and_excel(monkeypatch):
                 assert cells[0].attrib == {"r": "A1", "t": "inlineStr"}
                 assert cells[0].find(".//{*}t").text == number
                 assert cells[-1].attrib["r"] == last_column + "1"
+
+
+def test_official_workbook_addresses_and_count_validation():
+    data = collect(response(1, 2, [1, 2]))
+    workbook = Mock()
+    sheet = workbook.sheet_by_index.return_value
+    sheet.nrows = 3
+    sheet.row_values.side_effect = [
+        ["인정번호", "기관명", "공인유효기간", "주소", "담당자", "전화번호", "팩스번호"],
+        ["KT1", "기관 1", "2025-01-01 ~ 2029-12-31", "서울시 주소 1", "", "", ""],
+        ["KT1", "기관 2", "2025-01-01 ~ 2029-12-31", "서울시 주소 2", "", "", ""],
+    ]
+    with patch.object(kolas.xlrd, "open_workbook", return_value=workbook):
+        kolas._apply_export_addresses(b"test", data["records"])
+    assert [row["address"] for row in data["records"]] == ["서울시 주소 1", "서울시 주소 2"]
+
+    sheet.nrows = 2
+    sheet.row_values.side_effect = [
+        ["인정번호", "기관명", "공인유효기간", "주소"],
+        ["KT1", "기관 1", "2025-01-01 ~ 2029-12-31", "서울시 주소 1"],
+    ]
+    with patch.object(kolas.xlrd, "open_workbook", return_value=workbook):
+        with pytest.raises(ValueError, match="list_and_export_disagree"):
+            kolas._apply_export_addresses(b"test", data["records"])
