@@ -7,10 +7,12 @@ import os
 import re
 import time
 import unicodedata
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 import requests
+import xlrd
 from bs4 import BeautifulSoup
 from psycopg.rows import dict_row
 
@@ -67,6 +69,47 @@ def normalize_name(name):
     return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
 
 
+def _apply_export_addresses(content, records):
+    """Cross-check the list against the official export and attach unambiguous addresses."""
+    workbook = xlrd.open_workbook(file_contents=content)
+    if not workbook.nsheets:
+        raise ValueError("empty_export_workbook")
+    sheet = workbook.sheet_by_index(0)
+    if not sheet.nrows or sheet.row_values(0)[:4] != ["인정번호", "기관명", "공인유효기간", "주소"]:
+        raise ValueError("unexpected_export_columns")
+    counts = Counter()
+    addresses = defaultdict(set)
+    for index in range(1, sheet.nrows):
+        number, name, period, address = sheet.row_values(index)[:4]
+        if not all(isinstance(value, str) for value in (number, name, period, address)):
+            raise ValueError("invalid_export_row")
+        key = (number.strip(), normalize_name(name), "".join(period.split()))
+        counts[key] += 1
+        addresses[key].add(address.strip())
+    record_keys = [
+        (row["accreditation_no"], normalize_name(row["institution_name"]), f'{row["valid_from"]}~{row["valid_to"]}')
+        for row in records
+    ]
+    if counts != Counter(record_keys):
+        raise ValueError("list_and_export_disagree")
+    for row, key in zip(records, record_keys):
+        if len(addresses[key]) == 1:
+            row["address"] = next(iter(addresses[key])) or None
+
+
+def _collect_addresses(session, fields, records):
+    try:
+        time.sleep(0.5)
+        response = session.post(SOURCE_URL, data={**fields, "xlsDownloadYn": "Y"}, timeout=20)
+        response.raise_for_status()
+        if len(response.content) > 5_000_000:
+            return "unavailable"
+        _apply_export_addresses(response.content, records)
+    except (requests.RequestException, xlrd.XLRDError):
+        return "unavailable"
+    return "checked"
+
+
 def collect():
     result = {
         "source": SOURCE_URL, "status": "source_unavailable", "complete": False,
@@ -112,6 +155,7 @@ def collect():
             _, final_total, final_rows = _parse_page(session.get(SOURCE_URL, timeout=20), 1)
             if final_total != total or final_rows != first:
                 raise ValueError("source_changed")
+            result["address_export_status"] = _collect_addresses(session, fields, result["records"])
             result.update(status="complete", complete=True)
     except requests.RequestException as exc:
         result["error_code"] = type(exc).__name__
@@ -238,9 +282,9 @@ def refresh():
                 WHERE run_id NOT IN (SELECT run_id FROM kolas_collection_runs ORDER BY run_id DESC LIMIT 30)
                   AND NOT EXISTS (SELECT 1 FROM kolas_snapshot_state WHERE active_run_id=run_id)
             """)
-        logger.info("KOLAS refresh: status=%s reported=%s collected=%s pages=%s error=%s",
+        logger.info("KOLAS refresh: status=%s reported=%s collected=%s pages=%s addresses=%s error=%s",
                     result["status"], result["reported_count"], result["collected_count"],
-                    result["pages_verified"], result["error_code"])
+                    result["pages_verified"], result.get("address_export_status"), result["error_code"])
         return ttl if result["complete"] else RETRY
     except (psycopg.Error, ValueError, OverflowError) as exc:
         logger.warning("KOLAS refresh failed: %s sqlstate=%s", type(exc).__name__, getattr(exc, "sqlstate", None))
