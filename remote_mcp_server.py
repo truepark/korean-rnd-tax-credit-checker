@@ -366,9 +366,10 @@ async def search_rndia_http(request: Request) -> JSONResponse:
 def _search_kolas_sync(business_number, transaction_date=None, names=()):
     from datetime import datetime, timedelta, timezone
 
-    number = _rndia_number(business_number)
+    number = None if business_number is None else _rndia_number(business_number)
     day = _rndia_date(transaction_date) if transaction_date is not None else datetime.now(timezone(timedelta(hours=9))).date()
-    if not number or not day:
+    name_only = business_number is None and any(name and name.strip() for name in names)
+    if not (number or name_only) or not day:
         return {"source_status": "invalid_input", "identity_status": "insufficient_data",
                 "identity_verified": False, "records": [], "source_url": kolas.SOURCE_URL,
                 "tax_eligibility": "requires_separate_review"}
@@ -380,6 +381,15 @@ async def search_kolas(business_number: str, transaction_date: str | None = None
                        institution_name: str | None = None) -> dict:
     """Check the official KOLAS snapshot. A name match is a candidate only."""
     return await run_in_threadpool(_search_kolas_sync, business_number, transaction_date, (institution_name,))
+
+
+@mcp.custom_route("/search-kolas", methods=["GET"])
+async def search_kolas_by_name_http(request: Request) -> JSONResponse:
+    result = await run_in_threadpool(
+        _search_kolas_sync, None, request.query_params.get("transaction_date"),
+        (request.query_params.get("institution_name"),),
+    )
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @mcp.custom_route("/search-kolas/{business_number}", methods=["GET"])

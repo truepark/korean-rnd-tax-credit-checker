@@ -29,7 +29,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .page-header { border-bottom: 1px solid var(--line); }
 .page-header h1 { font-size: 1.45rem; letter-spacing: -.035em; padding-block: 19px; }
 .search { padding: 17px 18px; background: var(--paper); border: 1px solid var(--line); margin-top: 24px; }
-.search-grid { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 14px 20px; }
+.search-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) 180px; gap: 14px 20px; }
 label { display: block; font-weight: 650; margin-bottom: 5px; }
 .hint, .muted { color: var(--muted); font-size: .8125rem; }
 .hint { margin-top: 5px; }
@@ -115,9 +115,13 @@ footer { padding-bottom: 22px; font-size: .8125rem; display: flex; gap: 8px 18px
     <div class="search-grid">
       <div>
         <label for="numbers">사업자등록번호</label>
-        <textarea id="numbers" placeholder="123-86-50786, 주식회사 예시&#10;987-65-43210" aria-describedby="number-hint company-name-hint" spellcheck="false" required></textarea>
-        <p class="hint" id="number-hint">최대 20개. 번호만 입력할 때는 줄바꿈, 쉼표 또는 공백으로 구분하세요.</p>
-        <p class="hint" id="company-name-hint">업체명을 함께 입력할 때는 한 줄에 한 업체씩 적고, 번호와 업체명 사이에 쉼표나 공백을 넣으세요. Excel에서 번호와 업체명 두 열을 복사해 붙여넣을 수도 있습니다.</p>
+        <textarea id="numbers" placeholder="123-86-50786" aria-describedby="number-hint" spellcheck="false"></textarea>
+        <p class="hint" id="number-hint">번호만 입력하면 통합 조회합니다. 여러 번호는 줄바꿈, 쉼표 또는 공백으로 구분하세요.</p>
+      </div>
+      <div>
+        <label for="names">법인명</label>
+        <textarea id="names" placeholder="주식회사 예시" aria-describedby="company-name-hint" spellcheck="false"></textarea>
+        <p class="hint" id="company-name-hint">법인명만 입력하면 KOLAS를 조회합니다. 두 칸에 입력할 때는 같은 줄의 번호와 법인명을 연결합니다.</p>
       </div>
       <div>
         <label for="day">거래 기준일</label>
@@ -135,12 +139,12 @@ footer { padding-bottom: 22px; font-size: .8125rem; display: flex; gap: 8px 18px
     <div class="results-head">
       <h2 id="results-title">조회 결과</h2>
       <div class="jump" id="jump" hidden>
-        <label for="company-select">사업자번호 이동</label>
+        <label for="company-select">조회 결과 이동</label>
         <select id="company-select"><option value="">선택</option></select>
       </div>
     </div>
     <p class="notice">기관 인정정보를 확인한 뒤 세액공제 요건을 별도로 검토하세요.</p>
-    <p class="empty" id="empty">사업자등록번호를 입력하면 기관별 조회 결과가 여기에 표시됩니다.</p>
+    <p class="empty" id="empty">사업자등록번호 또는 법인명을 입력하면 기관별 조회 결과가 여기에 표시됩니다.</p>
     <div id="results"></div>
   </section>
 </main>
@@ -243,25 +247,26 @@ function renderSource(source, records) {
   return row;
 }
 
-function renderCompany(number, name, values) {
+function renderCompany(index, number, name, values) {
   const displayNumber = number.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3');
   const block = element('article', undefined, 'company');
-  block.id = 'company-' + number;
+  block.id = 'company-' + (number || 'name-' + index);
   block.tabIndex = -1;
   const head = element('div', undefined, 'company-head');
   const date = values.find(record => record['거래 기준일'])?.['거래 기준일'];
   const heading = element('div');
-  heading.append(element('h3', displayNumber));
-  if (name) heading.append(element('p', '입력한 업체명 · ' + name, 'muted'));
+  heading.append(element('h3', displayNumber || name));
+  if (number && name) heading.append(element('p', '입력한 업체명 · ' + name, 'muted'));
   head.append(heading);
   if (date) head.append(element('span', '거래 기준일 ' + date, 'muted'));
   const evidence = element('div', undefined, 'source-list');
   for (const source of Object.keys(sources)) {
-    evidence.append(renderSource(source, values.filter(record => record['출처기관'] === source)));
+    const records = values.filter(record => record['출처기관'] === source);
+    if (records.length) evidence.append(renderSource(source, records));
   }
   block.append(head, evidence);
   byId('results').append(block);
-  const option = element('option', displayNumber);
+  const option = element('option', displayNumber || name);
   option.value = block.id;
   byId('company-select').append(option);
   byId('jump').hidden = byId('company-select').options.length <= 2;
@@ -288,10 +293,19 @@ async function lookupCompany(n, day, name) {
 const params = new URLSearchParams();
 if (day) params.set('transaction_date', day);
 if (name) params.set('institution_name', name);
-try{data=await get('/search-rnd-institutions/'+n+(params.size ? '?' + params : ''));}
-catch(e){for(const source of ['KOITA','RNDIA','KOLAS'])add({...base,'출처기관':source,'조회상태':'조회 실패','오류':String(e)});return values;}
+const query = params.size ? '?' + params : '';
+try {
+  data = n ? await get('/search-rnd-institutions/' + n + query) : {kolas: await get('/search-kolas' + query)};
+} catch (e) {
+  for (const source of n ? Object.keys(sources) : ['KOLAS']) {
+    add({...base,'출처기관':source,'조회상태':'조회 실패','오류':String(e)});
+  }
+  return values;
+}
+if (n) {
 try{const d=data.koita;const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='confirmed'&&rr.length>0&&d.total_count===rr.length;const zero=d.business_number===n&&d.status==='zero_results'&&d.total_count===0&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'KOITA','조회상태':ok?'공식 조회 확인':zero?'공식 검색 0건':'조회 실패/미확인','기업명':r.company_name,'연구소명':r.lab_name,'규모':r.scale,'연구분야':r.research_field,'구분':r.lab_type,'최초 인정일':r.detail_status==='confirmed'?r.first_recognition_date:'','회사주소':r.company_address,'연구소주소':r.lab_address,'상세상태':r.detail_status,'등록건수':ok||zero?d.total_count:'','오류':d.error||(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'KOITA','조회상태':'조회 실패','오류':String(e)});}
 try{const d=data.rndia;const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='matched'&&rr.length>0;const zero=d.business_number===n&&d.status==='no_match_in_snapshot'&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'RNDIA','조회상태':ok?'신고정보 일치':zero?'공개자료 내 미확인':'조회 실패/미확인','기업명':r.company_name,'구분':r.registration_type,'신고업종1':r.industry_1,'신고업종2':r.industry_2,'신고번호':r.registration_number,'승인일자':r.approval_date,'만료일자':r.expiry_date,'거래 기준일':d.transaction_date,'기간판정':({within_period:'기록된 기간 내',outside_period:'기록된 기간 외',unknown:'판단 보류'})[r.period_status]||'','자료파일':d.attachment,'자료상태':d.stale===true?'갱신 확인 필요':d.stale===false?'갱신 오류 없음':'미확인','오류':d.source_error?JSON.stringify(d.source_error):(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'RNDIA','조회상태':'조회 실패','오류':String(e)});}
+}
 try {
 const k=data.kolas;
 const sourceStatus={available:'공식 자료 확인',stale:'이전 공식 자료',source_unavailable:'조회 실패/자료 없음',invalid_input:'입력 오류'};
@@ -315,7 +329,28 @@ function showProgress(message, error = false) {
   progress.dataset.error = error;
 }
 
-function parseCompanies(input) {
+function parseCompanies(input, nameInput) {
+  if (nameInput.trim()) {
+    const numbers = input.split(/\r\n|\n|\r/);
+    const names = nameInput.split(/\r\n|\n|\r/);
+    const entries = new Map();
+    for (let index = 0; index < Math.max(numbers.length, names.length); index++) {
+      const number = (numbers[index] || '').trim().replace(/-/g, '');
+      const name = (names[index] || '').trim();
+      if (!number && !name) continue;
+      if ((number && !/^\d{10}$/.test(number)) || name.length > 200) {
+        throw Error((index + 1) + '번째 줄을 확인하세요. 한 줄에 사업자등록번호 1개와 법인명 1개를 각각 입력할 수 있습니다.');
+      }
+      const key = number || 'name:' + name;
+      const previous = entries.get(key);
+      if (previous?.[1] && name && previous[1] !== name) {
+        throw Error(number + '에 법인명이 두 개 입력되었습니다. 사용할 법인명 하나만 남겨 주세요.');
+      }
+      entries.set(key, [number, name || previous?.[1] || '']);
+    }
+    if (entries.size > 20) throw Error('최대 20개 업체를 입력하세요.');
+    return [...entries.values()];
+  }
   const companies = new Map();
   for (const line of input.split(/\r\n|\n|\r/)) {
     if (!line.trim()) continue;
@@ -337,7 +372,7 @@ function parseCompanies(input) {
     }
   }
   if (!companies.size || companies.size > 20) {
-    throw Error('10자리 사업자등록번호를 최대 20개 입력하세요.');
+    throw Error('사업자등록번호 또는 법인명을 최대 20개 입력하세요.');
   }
   return [...companies];
 }
@@ -346,7 +381,7 @@ byId('lookup').addEventListener('submit', async event => {
   event.preventDefault();
   let companies;
   try {
-    companies = parseCompanies(byId('numbers').value);
+    companies = parseCompanies(byId('numbers').value, byId('names').value);
   } catch (error) {
     showProgress(error.message, true);
     byId('numbers').focus();
@@ -364,8 +399,11 @@ byId('lookup').addEventListener('submit', async event => {
     for (const [index, [number, name]] of companies.entries()) {
       showProgress(`${index + 1} / ${companies.length}개 업체 조회 중`);
       const values = await lookupCompany(number, day, name);
-      rows.push(...values.map(record => cols.map(column => record[column] ?? '')));
-      renderCompany(number, name, values);
+      for (const record of values) {
+        const exportRecord = !number && !record['기업명'] ? {...record, '기업명': name} : record;
+        rows.push(cols.map(column => exportRecord[column] ?? ''));
+      }
+      renderCompany(index, number, name, values);
     }
     showProgress(`조회 완료 · ${companies.length}개 업체`);
   } catch {
