@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>연구개발 기관 통합조회</title>
+<style>
+:root{color-scheme:light;--ink:#17283e;--muted:#495e73;--navy:#122b44;--blue:#1454b0;--line:#d8e2ec;--white:#fff;--paper:#f2f6fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.6 "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all}
+h1,h2,h3,h4,p,dl{margin:0}
+a{color:var(--blue);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #3580e7;outline-offset:3px}
+.wrap{width:min(1160px,calc(100% - 48px));margin-inline:auto}
+.hero{background:var(--navy);color:var(--white);padding:36px 0 67px;border-bottom:4px solid #58a4d9}
+.hero h1{font-size:clamp(1.8rem,4.5vw,2.8rem);line-height:1.2;letter-spacing:-.055em}
+.hero p{margin-top:10px;color:#d2e5f6}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:24px}
+.search{position:relative;margin-top:-37px;box-shadow:0 8px 24px #1b3c6220}
+.search-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,245px);gap:18px 24px}
+label{display:block;font-weight:700;margin-bottom:5px}
+.hint,.muted{color:var(--muted);font-size:.875rem}
+.hint{margin-top:5px}
+textarea,input,select,button{font:inherit}
+textarea,input,select{width:100%;border:1px solid #a4b6cb;border-radius:8px;background:#fbfdff;color:var(--ink);padding:10px 12px}
+textarea{min-height:86px;resize:vertical}
+button{border:1px solid var(--blue);background:var(--blue);color:white;border-radius:8px;font-weight:700;padding:10px 16px;cursor:pointer}
+button:hover{background:#12458d;color:white}
+button:disabled{background:#e8eef5;color:#546678;border-color:#dbe4ef;cursor:default}
+.secondary{background:white;color:var(--blue)}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px;margin-top:17px}
+#progress{color:var(--muted);font-size:.9rem}
+#progress[data-error="true"]{color:#9b2a22}
+.results{margin:28px 0 34px}
+.results-head,.company-head,.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.results-head{align-items:center;margin-bottom:12px}
+.results-head h2{font-size:1.35rem}
+.jump{display:flex;align-items:center;gap:9px}
+.jump label{margin:0;font-size:.875rem}
+.jump select{width:auto;padding:5px 10px}
+[hidden]{display:none!important}
+.notice{background:#eaf2fa;border-left:3px solid #5f90b7;border-radius:6px;padding:10px 14px;margin-bottom:16px;color:#304c69;font-size:.875rem}
+.company{margin-bottom:17px;scroll-margin-top:16px}
+.company-head{margin-bottom:14px}
+.company-head h3{font-size:1.2rem;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.evidence{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.card{border:1px solid var(--line);border-top:3px solid #5a7e9f;border-radius:11px;padding:15px;overflow-wrap:anywhere;min-width:0}
+.card h4{font-size:1rem;line-height:1.3}
+.card[data-source="KOITA"]{border-top-color:#276d9c}
+.card[data-source="RNDIA"]{border-top-color:#337a68}
+.card[data-source="KOLAS"]{border-top-color:#6657a0}
+.card-head{align-items:baseline}
+.pill{font-size:.79rem;font-weight:700;border-radius:20px;padding:2px 10px;background:#eaf0f5;color:#344c64}
+.pill[data-tone="good"]{background:#e3f4eb;color:#145841}
+.pill[data-tone="warning"]{background:#fff1d9;color:#704300}
+.pill[data-tone="error"]{background:#fce9e6;color:#8c2923}
+.card .identity{margin-top:9px}
+.entry{margin-top:13px;padding-top:12px;border-top:1px solid #e2eaf2}
+.entry-title{line-height:1.45;font-weight:750}
+.data{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:4px 10px;font-size:.875rem;margin:8px 0}
+.data dt{color:var(--muted)}
+.data dd{margin:0;overflow-wrap:anywhere}
+details{font-size:.875rem;margin-top:8px}
+summary{color:var(--blue);cursor:pointer;width:fit-content}
+.source-link{display:inline-block;margin-top:9px;font-size:.875rem}
+.empty{border:1px dashed #abbfd3;border-radius:11px;text-align:center;color:var(--muted);padding:26px 12px}
+footer{padding-bottom:30px;color:var(--muted);font-size:.875rem;display:flex;gap:10px 20px;flex-wrap:wrap}
+@media(max-width:860px){.evidence{grid-template-columns:1fr}.card{padding:14px}.data{grid-template-columns:minmax(90px,auto) minmax(0,1fr)}}
+@media(max-width:570px){.wrap{width:calc(100% - 28px)}.hero{padding:25px 0 56px}.search-grid{grid-template-columns:1fr;gap:13px}.panel{padding:15px}.actions{gap:8px}.actions button{flex:1 0 auto}.actions p{flex-basis:100%}.jump{width:100%}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <h1>연구개발 기관 통합조회</h1>
+    <p>사업자등록번호로 KOITA·RNDIA·KOLAS 자료를 확인하세요.</p>
+  </div>
+</header>
+<main class="wrap">
+  <form class="panel search" id="lookup">
+    <div class="search-grid">
+      <div>
+        <label for="numbers">사업자등록번호</label>
+        <textarea id="numbers" placeholder="123-86-50786" aria-describedby="number-hint" spellcheck="false" required></textarea>
+        <p class="hint" id="number-hint">최대 20개 · 줄바꿈, 쉼표 또는 공백으로 구분</p>
+      </div>
+      <div>
+        <label for="day">거래 기준일</label>
+        <input id="day" type="date" aria-describedby="date-hint">
+        <p class="hint" id="date-hint">비워 두면 한국시간 오늘 기준</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="run" type="submit">통합 조회</button>
+      <button id="export" class="secondary" type="button" disabled>Excel 다운로드</button>
+      <p id="progress" role="status"></p>
+    </div>
+  </form>
+  <section class="results" aria-labelledby="results-title">
+    <div class="results-head">
+      <h2 id="results-title">조회 결과</h2>
+      <div class="jump" id="jump" hidden>
+        <label for="company-select">사업자번호 이동</label>
+        <select id="company-select"><option value="">선택</option></select>
+      </div>
+    </div>
+    <p class="notice">기관 인정정보를 확인한 뒤 세액공제 요건을 별도로 검토하세요.</p>
+    <p class="empty" id="empty">사업자등록번호를 입력하면 기관별 조회 결과가 여기에 표시됩니다.</p>
+    <div id="results"></div>
+  </section>
+</main>
+<footer class="wrap">
+  <a href="https://www.rnd.or.kr/user/infoservice/search5.do">KOITA 공식 조회</a>
+  <a href="https://www.rndia.or.kr/info/publicData/list.do">RNDIA 공식 자료</a>
+  <a href="https://www.knab.go.kr/usr/inf/srh/InfoTestInsttSearchList.do">KOLAS 공식 조회</a>
+</footer>
+<script>
+const cols=['사업자번호','출처기관','조회상태','기업명','연구소명','규모','연구분야','구분','최초 인정일','회사주소','연구소주소','상세상태','등록건수','신고업종1','신고업종2','신고번호','승인일자','만료일자','거래 기준일','기간판정','자료파일','자료상태','오류','조회시각','출처','세액공제 판단','KOLAS 동일성','KOLAS 인정번호','KOLAS 인정분야','KOLAS 유효 시작일','KOLAS 유효 종료일','KOLAS 갱신일'];
+const byId = id => document.getElementById(id);
+const sources = {
+  KOITA: {name: '기업부설연구소·연구개발전담부서', key: ['기업명','구분','최초 인정일','등록건수'],
+    more: ['규모','연구분야','회사주소','연구소주소','상세상태']},
+  RNDIA: {name: '전문연구사업자', key: ['구분','신고번호','승인일자','만료일자','기간판정'],
+    more: ['신고업종1','신고업종2','거래 기준일','자료파일','자료상태']},
+  KOLAS: {name: '공인시험기관', key: ['KOLAS 인정번호','KOLAS 유효 시작일','KOLAS 유효 종료일','기간판정','KOLAS 갱신일'],
+    more: ['KOLAS 인정분야','회사주소','거래 기준일','자료상태']},
+};
+const statusTone = {
+  '공식 조회 확인': 'good', '신고정보 일치': 'good', '공식 자료 확인': 'good',
+  '조회 실패': 'error', '조회 실패/미확인': 'error', '조회 실패/자료 없음': 'error', '입력 오류': 'error',
+  '이전 공식 자료': 'warning',
+};
+const emptyMessages = {
+  '공식 검색 0건': '공식 검색에서 일치하는 연구소 또는 전담부서가 없습니다.',
+  '공개자료 내 미확인': '현재 공개자료에서 일치하는 신고정보를 찾지 못했습니다.',
+  '동일성 확인 정보 부족': '현재 자료에서 이 사업자등록번호와 연결할 식별정보가 부족합니다.',
+  '공식 자료 내 미확인': '현재 공식 자료에서 일치하는 기관을 찾지 못했습니다.',
+};
+const displayLabels = {'KOLAS 인정번호':'인정번호','KOLAS 인정분야':'인정분야','KOLAS 유효 시작일':'유효 시작일',
+  'KOLAS 유효 종료일':'유효 종료일','KOLAS 갱신일':'자료 갱신일','회사주소':'소재지'};
+let rows = [];
+
+function element(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value !== undefined) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+
+function fieldList(record, names) {
+  const list = element('dl', undefined, 'data');
+  for (const name of names) {
+    const value = record[name];
+    if (value === undefined || value === null || value === '') continue;
+    const formatted = name === 'KOLAS 갱신일' ? new Intl.DateTimeFormat('ko-KR', {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul',
+    }).format(new Date(value)) : value;
+    list.append(element('dt', displayLabels[name] || name), element('dd', formatted));
+  }
+  return list;
+}
+
+function renderSource(source, records) {
+  const config = sources[source];
+  const first = records[0];
+  const card = element('section', undefined, 'card');
+  card.dataset.source = source;
+  const head = element('div', undefined, 'card-head');
+  const badge = element('span', first['조회상태'] || '조회 실패', 'pill');
+  badge.dataset.tone = statusTone[first['조회상태']] || 'neutral';
+  head.append(element('h4', source), badge);
+  card.append(head, element('p', config.name, 'muted'));
+  const identity = first['KOLAS 동일성'];
+  if (identity) {
+    const note = element('div', undefined, 'identity');
+    const identityBadge = element('span', identity, 'pill');
+    identityBadge.dataset.tone = identity === '사업자번호 일치' ? 'good' : 'warning';
+    note.append(identityBadge);
+    card.append(note);
+  }
+  for (const record of records) {
+    const entry = element('div', undefined, 'entry');
+    const title = record['연구소명'] || record['기업명'];
+    const primary = fieldList(record, source === 'KOITA' && !record['연구소명'] ?
+      config.key.filter(name => name !== '기업명') : config.key);
+    if (title) entry.append(element('p', title, 'entry-title'));
+    if (primary.childElementCount) entry.append(primary);
+    if (!title) {
+      const fallback = badge.dataset.tone === 'error'
+        ? '자료를 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.'
+        : emptyMessages[identity || first['조회상태']];
+      if (fallback) entry.append(element('p', fallback, 'muted'));
+    }
+    const extra = fieldList(record, config.more);
+    if (extra.childElementCount || record['오류']) {
+      const details = element('details');
+      details.append(element('summary', '상세 정보'));
+      if (extra.childElementCount) details.append(extra);
+      if (record['오류']) details.append(element('p', record['오류'], 'muted'));
+      entry.append(details);
+    }
+    card.append(entry);
+  }
+  const url = first['출처'];
+  if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+    const link = element('a', source + ' 공식 출처 ↗', 'source-link');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    card.append(link);
+  }
+  return card;
+}
+
+function renderCompany(number, values) {
+  const displayNumber = number.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3');
+  const block = element('article', undefined, 'company panel');
+  block.id = 'company-' + number;
+  block.tabIndex = -1;
+  const head = element('div', undefined, 'company-head');
+  const date = values.find(record => record['거래 기준일'])?.['거래 기준일'];
+  head.append(element('h3', displayNumber));
+  if (date) head.append(element('span', '거래 기준일 ' + date, 'muted'));
+  const evidence = element('div', undefined, 'evidence');
+  for (const source of Object.keys(sources)) {
+    evidence.append(renderSource(source, values.filter(record => record['출처기관'] === source)));
+  }
+  block.append(head, evidence);
+  byId('results').append(block);
+  const option = element('option', displayNumber);
+  option.value = block.id;
+  byId('company-select').append(option);
+  byId('jump').hidden = byId('company-select').options.length <= 2;
+}
+
+byId('company-select').addEventListener('change', event => {
+  const block = byId(event.target.value);
+  if (!block) return;
+  block.focus({preventScroll: true});
+  block.scrollIntoView({block: 'start'});
+});
+
+async function get(path) {
+  const response = await fetch(path, {cache:'no-store', signal:AbortSignal.timeout(120000)});
+  if (!response.ok) throw Error('HTTP ' + response.status);
+  return response.json();
+}
+
+async function lookupCompany(n, day) {
+  const values = [];
+  const add = record => values.push(record);
+  const base = {'사업자번호':n,'조회시각':new Date().toISOString(),'세액공제 판단':'실제 연구용역 및 법령 요건 별도 검토'};
+  let data;
+try{data=await get('/search-rnd-institutions/'+n+(day?'?transaction_date='+encodeURIComponent(day):''));}
+catch(e){for(const source of ['KOITA','RNDIA','KOLAS'])add({...base,'출처기관':source,'조회상태':'조회 실패','오류':String(e)});return values;}
+try{const d=data.koita;const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='confirmed'&&rr.length>0&&d.total_count===rr.length;const zero=d.business_number===n&&d.status==='zero_results'&&d.total_count===0&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'KOITA','조회상태':ok?'공식 조회 확인':zero?'공식 검색 0건':'조회 실패/미확인','기업명':r.company_name,'연구소명':r.lab_name,'규모':r.scale,'연구분야':r.research_field,'구분':r.lab_type,'최초 인정일':r.detail_status==='confirmed'?r.first_recognition_date:'','회사주소':r.company_address,'연구소주소':r.lab_address,'상세상태':r.detail_status,'등록건수':ok||zero?d.total_count:'','오류':d.error||(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'KOITA','조회상태':'조회 실패','오류':String(e)});}
+try{const d=data.rndia;const rr=Array.isArray(d.records)?d.records:[];const ok=d.business_number===n&&d.status==='matched'&&rr.length>0;const zero=d.business_number===n&&d.status==='no_match_in_snapshot'&&rr.length===0;for(const r of ok?rr:[{}])add({...base,'출처기관':'RNDIA','조회상태':ok?'신고정보 일치':zero?'공개자료 내 미확인':'조회 실패/미확인','기업명':r.company_name,'구분':r.registration_type,'신고업종1':r.industry_1,'신고업종2':r.industry_2,'신고번호':r.registration_number,'승인일자':r.approval_date,'만료일자':r.expiry_date,'거래 기준일':d.transaction_date,'기간판정':({within_period:'기록된 기간 내',outside_period:'기록된 기간 외',unknown:'판단 보류'})[r.period_status]||'','자료파일':d.attachment,'자료상태':d.stale===true?'갱신 확인 필요':d.stale===false?'갱신 오류 없음':'미확인','오류':d.source_error?JSON.stringify(d.source_error):(!ok&&!zero?'응답 검증 실패':''),'출처':d.source});}catch(e){add({...base,'출처기관':'RNDIA','조회상태':'조회 실패','오류':String(e)});}
+try {
+const k=data.kolas;
+const sourceStatus={available:'공식 자료 확인',stale:'이전 공식 자료',source_unavailable:'조회 실패/자료 없음',invalid_input:'입력 오류'};
+const identityStatus={verified:'사업자번호 일치',candidate_match:'기관명 일치 후보',ambiguous:'복수 후보',not_found:'공식 자료 내 미확인',insufficient_data:'동일성 확인 정보 부족',source_unavailable:'자료 조회 실패'};
+const periodStatus={within_period:'기록된 기간 내',expired:'인정기간 만료',not_yet_valid:'인정기간 시작 전'};
+for(const r of k.records.length?k.records:[{}]){
+  add({...base,'출처기관':'KOLAS','조회상태':sourceStatus[k.source_status],
+    '기업명':r.institution_name,'회사주소':r.address||r.region,'거래 기준일':k.transaction_date,
+    '기간판정':periodStatus[r.accreditation_status]||'판단 보류','출처':r.source_url||k.source_url,
+    '자료상태':k.stale===true?'갱신 확인 필요':k.stale===false?'유효한 자료':'미확인',
+    'KOLAS 동일성':identityStatus[k.identity_status],'KOLAS 인정번호':r.accreditation_no,
+    'KOLAS 인정분야':r.accreditation_scope,'KOLAS 유효 시작일':r.valid_from,
+    'KOLAS 유효 종료일':r.valid_to,'KOLAS 갱신일':k.collected_at});
+}} catch (e) { add({...base,'출처기관':'KOLAS','조회상태':'조회 실패','오류':String(e)}); }
+  return values;
+}
+
+const progress = byId('progress');
+function showProgress(message, error = false) {
+  progress.textContent = message;
+  progress.dataset.error = error;
+}
+
+byId('lookup').addEventListener('submit', async event => {
+  event.preventDefault();
+  const numbers = [...new Set(byId('numbers').value.trim().split(/[\s,;]+/)
+    .filter(Boolean).map(value => value.replace(/-/g,'')))];
+  if (!numbers.length || numbers.length > 20 || numbers.some(value => !/^\d{10}$/.test(value))) {
+    showProgress('10자리 사업자등록번호를 최대 20개 입력하세요.', true);
+    byId('numbers').focus();
+    return;
+  }
+  const day = byId('day').value;
+  rows = [];
+  byId('results').replaceChildren();
+  byId('company-select').replaceChildren(new Option('선택', ''));
+  byId('jump').hidden = true;
+  byId('empty').hidden = true;
+  byId('run').disabled = true;
+  byId('export').disabled = true;
+  try {
+    for (const [index, number] of numbers.entries()) {
+      showProgress(`${index + 1} / ${numbers.length}개 업체 조회 중`);
+      const values = await lookupCompany(number, day);
+      rows.push(...values.map(record => cols.map(column => record[column] ?? '')));
+      renderCompany(number, values);
+    }
+    showProgress(`조회 완료 · ${numbers.length}개 업체`);
+  } catch {
+    showProgress('결과를 표시하지 못했습니다. 다시 조회해 주세요.', true);
+  } finally {
+    byId('run').disabled = false;
+    byId('export').disabled = !rows.length;
+  }
+});
+
+byId('export').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/dashboard-export', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify([cols,...rows]),
+    });
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const url = URL.createObjectURL(await response.blob());
+    const link = element('a');
+    link.href = url;
+    link.download = 'RND-results.xlsx';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    showProgress('Excel 파일을 다운로드하지 못했습니다. 다시 시도해 주세요.', true);
+  }
+});
+</script>
+</body>
+</html>
