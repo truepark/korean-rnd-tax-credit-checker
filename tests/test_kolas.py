@@ -186,7 +186,15 @@ def test_lookup_uses_only_official_number_for_verification(postgres, monkeypatch
     no_number = kolas.lookup("0012345679", day)
     assert no_number["identity_status"] == "insufficient_data"
     assert not no_number["records"]
-    # A known conflicting number rules out a name-only candidate.
+    named = kolas.lookup(None, day, ["기관 1"])
+    assert named["identity_status"] == "candidate_match"
+    assert not named["identity_verified"]
+    assert named["business_registration_no"] is None
+    ambiguous_by_name = kolas.lookup(None, day, ["기관 2"])
+    assert ambiguous_by_name["identity_status"] == "ambiguous"
+    assert not ambiguous_by_name["identity_verified"]
+    assert kolas.lookup(None, day, ["없는 기관"])["identity_status"] == "not_found"
+    # A known conflicting number rules out the same-name candidate.
     assert kolas.lookup("0012345679", day, ["기관 1"])["identity_status"] == "insufficient_data"
 
     ambiguous = kolas.lookup("0012345679", day, ["기관 2"])
@@ -229,11 +237,20 @@ def test_integrated_http_and_excel(monkeypatch):
     rndia = {"business_number": number, "status": "matched", "records": [{"company_name": "RNDIA 기관"}]}
     kolas_result = {"source_status": "available", "identity_status": "candidate_match",
                     "identity_verified": False, "records": []}
-    monkeypatch.setattr(server, "search_rnd_lab", AsyncMock(return_value=koita))
-    monkeypatch.setattr(server, "search_rndia", AsyncMock(return_value=rndia))
+    koita_lookup = AsyncMock(return_value=koita)
+    rndia_lookup = AsyncMock(return_value=rndia)
+    monkeypatch.setattr(server, "search_rnd_lab", koita_lookup)
+    monkeypatch.setattr(server, "search_rndia", rndia_lookup)
     lookup = Mock(return_value=kolas_result)
     monkeypatch.setattr(kolas, "lookup", lookup)
     with TestClient(server.mcp.streamable_http_app()) as client:
+        named_only = client.get("/search-kolas", params={"institution_name": "기관 예시"}).json()
+        assert named_only == kolas_result
+        assert lookup.call_args.args[0] is None
+        assert lookup.call_args.args[2] == ("기관 예시",)
+        koita_lookup.assert_not_called()
+        rndia_lookup.assert_not_called()
+        assert client.get("/search-kolas").json()["source_status"] == "invalid_input"
         result = client.get(f"/search-rnd-institutions/{number}").json()
         assert result["koita"] == koita
         assert result["rndia"] == rndia

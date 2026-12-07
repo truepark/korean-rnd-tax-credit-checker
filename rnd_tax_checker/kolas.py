@@ -343,17 +343,17 @@ def lookup(number, day, names=()):
                             FROM kolas_institutions i
                             WHERE i.run_id=s.active_run_id
                               AND (i.business_registration_no=%s OR
-                                   (i.business_registration_no IS NULL AND i.normalized_name=ANY(%s)))
+                                   ((%s OR i.business_registration_no IS NULL) AND i.normalized_name=ANY(%s)))
                         ) matches
                     ), '[]'::jsonb) AS records
                 FROM kolas_snapshot_state s WHERE s.active_run_id IS NOT NULL
-            """, (number, normalized)).fetchone()
+            """, (number, number is None, normalized)).fetchone()
     except psycopg.Error:
         return result
     if not snapshot:
         return result
     matches = snapshot["records"]
-    exact = [r for r in matches if r["business_registration_no"] == number]
+    exact = [r for r in matches if number and r["business_registration_no"] == number]
     records = exact or matches
     stale = snapshot["stale"]
     if exact:
@@ -362,7 +362,7 @@ def lookup(number, day, names=()):
         identity = "ambiguous"
     elif records:
         identity = "candidate_match"
-    elif snapshot["incomplete_identifiers"] or stale:
+    elif stale or (number and snapshot["incomplete_identifiers"]):
         identity = "insufficient_data"
     else:
         identity = "not_found"
