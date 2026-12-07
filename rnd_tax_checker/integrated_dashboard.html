@@ -23,7 +23,7 @@ body {
   word-break: keep-all;
 }
 h1, h2, h3, h4, p, dl { margin: 0; }
-a, summary { color: var(--accent); text-underline-offset: 3px; }
+a { color: var(--accent); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid #376b55; outline-offset: 3px; }
 .wrap { width: min(1056px, calc(100% - 64px)); margin-inline: auto; }
 .page-header { border-bottom: 1px solid var(--line); }
@@ -78,13 +78,18 @@ button:disabled { background: #e7eae4; color: #60675d; border-color: #d7ddd3; cu
 .identity { display: block; margin-top: 2px; font-size: .8125rem; }
 .entry + .entry { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
 .entry-title { font-weight: 650; }
-.data { display: flex; flex-wrap: wrap; gap: 2px 15px; font-size: .8125rem; margin-top: 3px; }
-.data div { display: inline-flex; gap: 5px; align-items: baseline; }
+.data {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 4px 18px;
+  font-size: .8125rem;
+  margin-top: 5px;
+}
+.data div { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 6px; }
+.data .wide { grid-column: 1 / -1; }
 .data dt { color: var(--muted); }
 .data dd { margin: 0; overflow-wrap: anywhere; }
-details { font-size: .8125rem; margin-top: 5px; }
-summary { cursor: pointer; width: fit-content; }
-details .data { display: grid; gap: 3px; }
+.result-error { margin-top: 5px; color: #8e3127; font-size: .8125rem; }
 .source-link { display: inline-block; margin-top: 5px; font-size: .8125rem; }
 .empty { padding: 16px 0; border-block: 1px solid var(--line); color: var(--muted); }
 footer { padding-bottom: 22px; font-size: .8125rem; display: flex; gap: 8px 18px; flex-wrap: wrap; }
@@ -148,12 +153,9 @@ footer { padding-bottom: 22px; font-size: .8125rem; display: flex; gap: 8px 18px
 const cols=['사업자번호','출처기관','조회상태','기업명','연구소명','규모','연구분야','구분','최초 인정일','회사주소','연구소주소','상세상태','등록건수','신고업종1','신고업종2','신고번호','승인일자','만료일자','거래 기준일','기간판정','자료파일','자료상태','오류','조회시각','출처','세액공제 판단','KOLAS 동일성','KOLAS 인정번호','KOLAS 인정분야','KOLAS 유효 시작일','KOLAS 유효 종료일','KOLAS 갱신일'];
 const byId = id => document.getElementById(id);
 const sources = {
-  KOITA: {name: '기업부설연구소·연구개발전담부서', key: ['기업명','구분','최초 인정일','등록건수'],
-    more: ['규모','연구분야','회사주소','연구소주소','상세상태']},
-  RNDIA: {name: '전문연구사업자', key: ['구분','신고번호','승인일자','만료일자','기간판정'],
-    more: ['신고업종1','신고업종2','거래 기준일','자료파일','자료상태']},
-  KOLAS: {name: '공인시험기관', key: ['KOLAS 인정번호','KOLAS 유효 시작일','KOLAS 유효 종료일','기간판정','KOLAS 갱신일'],
-    more: ['KOLAS 인정분야','회사주소','거래 기준일','자료상태']},
+  KOITA: {name: '기업부설연구소·연구개발전담부서', fields: ['기업명','구분','최초 인정일','등록건수','규모','연구분야','상세상태','회사주소','연구소주소']},
+  RNDIA: {name: '전문연구사업자', fields: ['구분','신고번호','승인일자','만료일자','기간판정','자료상태','신고업종1','신고업종2','자료파일','거래 기준일']},
+  KOLAS: {name: '공인시험기관', fields: ['KOLAS 인정번호','기간판정','KOLAS 유효 시작일','KOLAS 유효 종료일','KOLAS 갱신일','자료상태','KOLAS 인정분야','회사주소','거래 기준일']},
 };
 const statusTone = {
   '공식 조회 확인': 'good', '신고정보 일치': 'good', '공식 자료 확인': 'good',
@@ -185,7 +187,8 @@ function fieldList(record, names) {
     const formatted = name === 'KOLAS 갱신일' ? new Intl.DateTimeFormat('ko-KR', {
       dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul',
     }).format(new Date(value)) : value;
-    const pair = element('div');
+    const wide = ['연구분야', '회사주소', '연구소주소', '자료파일', 'KOLAS 인정분야'].includes(name);
+    const pair = element('div', undefined, wide ? 'wide' : undefined);
     pair.append(element('dt', displayLabels[name] || name), element('dd', formatted));
     list.append(pair);
   }
@@ -213,24 +216,19 @@ function renderSource(source, records) {
   for (const record of records) {
     const entry = element('div', undefined, 'entry');
     const title = record['연구소명'] || record['기업명'];
-    const primary = fieldList(record, source === 'KOITA' && !record['연구소명'] ?
-      config.key.filter(name => name !== '기업명') : config.key);
-    if (title) entry.append(element('p', title, 'entry-title'));
-    if (primary.childElementCount) entry.append(primary);
-    if (!title) {
+    const fields = source === 'KOITA' && !record['연구소명']
+      ? config.fields.filter(name => name !== '기업명') : config.fields;
+    if (title) {
+      entry.append(element('p', title, 'entry-title'));
+    } else {
       const fallback = status.dataset.tone === 'error'
         ? '자료를 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.'
         : emptyMessages[identity || first['조회상태']];
       if (fallback) entry.append(element('p', fallback, 'muted'));
     }
-    const extra = fieldList(record, config.more);
-    if (extra.childElementCount || record['오류']) {
-      const details = element('details');
-      details.append(element('summary', '상세 정보'));
-      if (extra.childElementCount) details.append(extra);
-      if (record['오류']) details.append(element('p', record['오류'], 'muted'));
-      entry.append(details);
-    }
+    const data = fieldList(record, fields);
+    if (data.childElementCount) entry.append(data);
+    if (record['오류']) entry.append(element('p', '오류 · ' + record['오류'], 'result-error'));
     body.append(entry);
   }
   const url = first['출처'];
