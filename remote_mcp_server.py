@@ -391,8 +391,10 @@ async def search_kolas_http(request: Request) -> JSONResponse:
 
 
 @mcp.tool()
-async def search_rnd_institutions(business_number: str, transaction_date: str | None = None) -> dict:
-    """Return separate KOITA, RNDIA and KOLAS evidence for tax review."""
+async def search_rnd_institutions(
+    business_number: str, transaction_date: str | None = None, institution_name: str | None = None,
+) -> dict:
+    """Return separate evidence for tax review. The optional name helps find KOLAS candidates."""
     import asyncio
 
     koita, rndia = await asyncio.gather(search_rnd_lab(business_number), search_rndia(business_number, transaction_date))
@@ -404,6 +406,8 @@ async def search_rnd_institutions(business_number: str, transaction_date: str | 
             names.extend(record.get("company_name") for record in records)
     if number and rndia.get("business_number") == number and rndia.get("status") == "matched":
         names.extend(record.get("company_name") for record in rndia.get("records", []))
+    if institution_name and institution_name.strip():
+        names.append(institution_name.strip())
     kolas_result = await run_in_threadpool(_search_kolas_sync, business_number, transaction_date, names)
     return {"business_registration_no": number, "koita": koita, "rndia": rndia,
             "kolas": kolas_result, "tax_eligibility": "requires_separate_review"}
@@ -411,7 +415,12 @@ async def search_rnd_institutions(business_number: str, transaction_date: str | 
 
 @mcp.custom_route("/search-rnd-institutions/{business_number}", methods=["GET"])
 async def search_rnd_institutions_http(request: Request) -> JSONResponse:
-    return JSONResponse(await search_rnd_institutions(request.path_params["business_number"], request.query_params.get("transaction_date")), headers={"Cache-Control":"no-store"})
+    result = await search_rnd_institutions(
+        request.path_params["business_number"],
+        request.query_params.get("transaction_date"),
+        request.query_params.get("institution_name"),
+    )
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 def _rndia_startup_probe():

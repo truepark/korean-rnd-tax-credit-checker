@@ -239,6 +239,10 @@ def test_integrated_http_and_excel(monkeypatch):
         assert result["rndia"] == rndia
         assert result["kolas"] == kolas_result
         assert lookup.call_args.args[2] == ["KOITA 기관", "RNDIA 기관"]
+        named = client.get(f"/search-rnd-institutions/{number}", params={"institution_name": " 주식회사 예시 "})
+        assert named.json()["kolas"] == kolas_result
+        assert lookup.call_args.args[2] == ["KOITA 기관", "RNDIA 기관", "주식회사 예시"]
+        assert named.json()["kolas"]["identity_verified"] is False
         assert client.get(f"/search-kolas/{number}?institution_name=Example").json() == kolas_result
         assert lookup.call_args.args[2] == ("Example",)
         assert "KOLAS 갱신일" in client.get("/integrated").text
