@@ -110,9 +110,9 @@ footer { padding-bottom: 22px; font-size: .8125rem; display: flex; gap: 8px 18px
     <div class="search-grid">
       <div>
         <label for="numbers">사업자등록번호</label>
-        <textarea id="numbers" placeholder="123-86-50786 | 주식회사 예시&#10;987-65-43210" aria-describedby="number-hint company-name-hint" spellcheck="false" required></textarea>
+        <textarea id="numbers" placeholder="123-86-50786, 주식회사 예시&#10;987-65-43210" aria-describedby="number-hint company-name-hint" spellcheck="false" required></textarea>
         <p class="hint" id="number-hint">최대 20개. 번호만 입력할 때는 줄바꿈, 쉼표 또는 공백으로 구분하세요.</p>
-        <p class="hint" id="company-name-hint">업체명으로 KOLAS 후보도 검색하려면 한 줄에 <strong>사업자등록번호 | 업체명</strong>을 입력하거나, Excel에서 번호와 업체명 두 열을 복사해 붙여넣으세요.</p>
+        <p class="hint" id="company-name-hint">업체명을 함께 입력할 때는 한 줄에 한 업체씩 적고, 번호와 업체명 사이에 쉼표나 공백을 넣으세요. Excel에서 번호와 업체명 두 열을 복사해 붙여넣을 수도 있습니다.</p>
       </div>
       <div>
         <label for="day">거래 기준일</label>
@@ -323,7 +323,7 @@ function parseCompanies(input) {
     if (!line.trim()) continue;
     const tokens = line.trim().split(/[\s,;]+/).filter(Boolean);
     const numbersOnly = tokens.every(value => /^\d{10}$/.test(value.replace(/-/g, '')));
-    const named = numbersOnly ? null : line.match(/^([^|\t]+)[|\t](.*)$/);
+    const named = numbersOnly ? null : line.trim().match(/^([0-9-]+)(?:\s*[,|\t]\s*|\s+)(.*)$/);
     const numbers = named ? [named[1].trim()] : tokens;
     const name = named ? named[2].trim() : '';
     for (const value of numbers) {
